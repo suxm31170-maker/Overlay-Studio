@@ -25,6 +25,13 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
 
+      # Reuse the same debug signing key across builds so Android accepts updates.
+      - name: Cache Android debug signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: overlay-studio-preview2-debug-keystore-v1
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
