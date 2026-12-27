@@ -5,6 +5,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.graphics.Bitmap;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.graphics.PixelFormat;
@@ -24,8 +25,14 @@ import android.view.Display;
 import android.view.WindowManager;
 import android.widget.Toast;
 
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.TextRecognizer;
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
+
 import java.nio.ByteBuffer;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class ScreenCaptureService extends Service {
     public static final String ACTION_STOP = "com.example.overlaystudio.STOP_SCREEN_CAPTURE";
@@ -45,6 +52,9 @@ public class ScreenCaptureService extends Service {
     private static final int BRAWL_STARS_SAMPLE_WIDTH = 160;
     private static final int GENERAL_SAMPLE_WIDTH = 128;
     private static final long GEOMETRY_DASH_FRAME_INTERVAL_MS = 100L;
+    private static final long PERCENTAGE_OCR_INTERVAL_MS = 350L;
+    private static final long PERCENTAGE_OCR_STALE_MS = 1800L;
+    private static final int PERCENTAGE_OCR_MAX_WIDTH = 1024;
     private static final long DEFAULT_FRAME_INTERVAL_MS = 250L;
 
     private MediaProjection projection;
@@ -70,6 +80,13 @@ public class ScreenCaptureService extends Service {
     private String latestScrollSummary = "scroll tracking: waiting for frames";
     private float latestProgressPercent = -1f;
     private String latestProgressSummary = "HUD progress: waiting for scan";
+    private TextRecognizer percentageTextRecognizer;
+    private final AtomicBoolean percentageOcrInFlight = new AtomicBoolean(false);
+    private long lastPercentageOcrAt;
+    private volatile float latestNumericProgressPercent = -1f;
+    private volatile long latestNumericProgressAt;
+    private float latestBarProgressPercent = -1f;
+    private float latestBarProgressConfidence;
     private boolean resourcesReleased = true;
 
     @Override
@@ -270,15 +287,12 @@ public class ScreenCaptureService extends Service {
                         : "screen scroll: calibrating";
                 GeometryDashProgressBarDetector.Result hudProgress =
                         GeometryDashProgressBarDetector.detect(pixels, sampleWidth, sampleHeight);
-                if (hudProgress.found) {
-                    latestProgressPercent = hudProgress.progressPercent;
-                    latestProgressSummary = String.format(Locale.getDefault(),
-                            "HUD progress %.1f%% (confidence %.0f%%)",
-                            latestProgressPercent, hudProgress.confidence * 100f);
-                } else {
-                    latestProgressPercent = -1f;
-                    latestProgressSummary = "HUD progress: not detected";
-                }
+                latestBarProgressPercent = hudProgress.found
+                        ? hudProgress.progressPercent : -1f;
+                latestBarProgressConfidence = hudProgress.found
+                        ? hudProgress.confidence : 0f;
+                updateProgressEstimate(now);
+                maybeReadDisplayedPercentage(image, now);
                 GeometryDashObstacleDetector.Result obstacleResult =
                         GeometryDashObstacleDetector.detect(pixels, sampleWidth, sampleHeight);
                 latestObstacleSummary =
@@ -310,6 +324,143 @@ public class ScreenCaptureService extends Service {
         return PROFILE_GEOMETRY_DASH.equals(profile)
                 ? GEOMETRY_DASH_FRAME_INTERVAL_MS
                 : DEFAULT_FRAME_INTERVAL_MS;
+    }
+
+    /**
+     * Reads only the upper-centre HUD region at near-native resolution.
+     * The normal 320px analysis sample is too small for reliable OCR.
+     */
+    private Bitmap copyPercentageTextCrop(Image image) {
+        if (image == null || image.getWidth() < 100 || image.getHeight() < 60) return null;
+
+        int sourceWidth = image.getWidth();
+        int sourceHeight = image.getHeight();
+        int left = Math.round(sourceWidth * 0.14f);
+        int right = Math.round(sourceWidth * 0.86f);
+        int top = Math.round(sourceHeight * 0.015f);
+        int bottom = Math.round(sourceHeight * 0.23f);
+        int cropWidth = Math.max(1, right - left);
+        int cropHeight = Math.max(1, bottom - top);
+
+        float scale = Math.min(1f, PERCENTAGE_OCR_MAX_WIDTH / (float) cropWidth);
+        int targetWidth = Math.max(1, Math.round(cropWidth * scale));
+        int targetHeight = Math.max(1, Math.round(cropHeight * scale));
+        int[] targetPixels = new int[targetWidth * targetHeight];
+
+        Image.Plane[] planes = image.getPlanes();
+        if (planes.length == 0) return null;
+        Image.Plane plane = planes[0];
+        ByteBuffer buffer = plane.getBuffer();
+        int pixelStride = plane.getPixelStride();
+        int rowStride = plane.getRowStride();
+        int base = buffer.position();
+
+        for (int y = 0; y < targetHeight; y++) {
+            int sourceY = top + Math.min(cropHeight - 1,
+                    (int) ((y + 0.5f) * cropHeight / targetHeight));
+            for (int x = 0; x < targetWidth; x++) {
+                int sourceX = left + Math.min(cropWidth - 1,
+                        (int) ((x + 0.5f) * cropWidth / targetWidth));
+                int offset = base + sourceY * rowStride + sourceX * pixelStride;
+                int red = 0;
+                int green = 0;
+                int blue = 0;
+                if (offset >= 0 && offset + 2 < buffer.limit()) {
+                    red = buffer.get(offset) & 0xFF;
+                    green = buffer.get(offset + 1) & 0xFF;
+                    blue = buffer.get(offset + 2) & 0xFF;
+                }
+                targetPixels[y * targetWidth + x] =
+                        0xFF000000 | (red << 16) | (green << 8) | blue;
+            }
+        }
+
+        return Bitmap.createBitmap(targetPixels, targetWidth, targetHeight,
+                Bitmap.Config.ARGB_8888);
+    }
+
+    private void maybeReadDisplayedPercentage(Image image, long now) {
+        if (now - lastPercentageOcrAt < PERCENTAGE_OCR_INTERVAL_MS
+                || !percentageOcrInFlight.compareAndSet(false, true)) {
+            return;
+        }
+        lastPercentageOcrAt = now;
+
+        Bitmap crop = null;
+        try {
+            crop = copyPercentageTextCrop(image);
+            if (crop == null) {
+                percentageOcrInFlight.set(false);
+                return;
+            }
+
+            if (percentageTextRecognizer == null) {
+                percentageTextRecognizer = TextRecognition.getClient(
+                        TextRecognizerOptions.DEFAULT_OPTIONS);
+            }
+
+            percentageTextRecognizer.process(InputImage.fromBitmap(crop, 0))
+                    .addOnSuccessListener(result -> {
+                        int percent = GeometryDashPercentageReader.parsePercent(result.getText());
+                        postPercentageOcrResult(percent);
+                    })
+                    .addOnFailureListener(error -> postPercentageOcrResult(-1))
+                    .addOnCompleteListener(task -> {
+                        if (!crop.isRecycled()) crop.recycle();
+                    });
+        } catch (Exception error) {
+            percentageOcrInFlight.set(false);
+            if (crop != null && !crop.isRecycled()) crop.recycle();
+        }
+    }
+
+    private void postPercentageOcrResult(int percent) {
+        Handler handler = frameHandler;
+        if (handler == null) {
+            percentageOcrInFlight.set(false);
+            return;
+        }
+        handler.post(() -> {
+            percentageOcrInFlight.set(false);
+            if (resourcesReleased) return;
+
+            long now = SystemClock.elapsedRealtime();
+            if (percent >= 0 && percent <= 100) {
+                latestNumericProgressPercent = percent;
+                latestNumericProgressAt = now;
+            }
+            updateProgressEstimate(now);
+            publishMetrics();
+        });
+    }
+
+    private void updateProgressEstimate(long now) {
+        boolean textIsFresh = latestNumericProgressPercent >= 0f
+                && now - latestNumericProgressAt <= PERCENTAGE_OCR_STALE_MS;
+        if (textIsFresh) {
+            latestProgressPercent = latestNumericProgressPercent;
+            if (latestBarProgressPercent >= 0f) {
+                float difference = Math.abs(latestNumericProgressPercent
+                        - latestBarProgressPercent);
+                latestProgressSummary = String.format(Locale.getDefault(),
+                        "HUD %.0f%% text • bar %.0f%% (Δ %.0f%%)",
+                        latestNumericProgressPercent,
+                        latestBarProgressPercent,
+                        difference);
+            } else {
+                latestProgressSummary = String.format(Locale.getDefault(),
+                        "HUD %.0f%% text • bar unavailable",
+                        latestNumericProgressPercent);
+            }
+        } else if (latestBarProgressPercent >= 0f) {
+            latestProgressPercent = latestBarProgressPercent;
+            latestProgressSummary = String.format(Locale.getDefault(),
+                    "HUD %.1f%% bar only • waiting for % text",
+                    latestBarProgressPercent);
+        } else {
+            latestProgressPercent = -1f;
+            latestProgressSummary = "HUD progress: waiting for % text/bar";
+        }
     }
 
     private int[] copySample(Image image, int targetWidth, int targetHeight) {
@@ -385,7 +536,14 @@ public class ScreenCaptureService extends Service {
         if (resourcesReleased) return;
         resourcesReleased = true;
         latestProgressPercent = -1f;
+        latestNumericProgressPercent = -1f;
+        latestBarProgressPercent = -1f;
         latestProgressSummary = "HUD progress: capture stopped";
+        percentageOcrInFlight.set(false);
+        if (percentageTextRecognizer != null) {
+            percentageTextRecognizer.close();
+            percentageTextRecognizer = null;
+        }
         scrollTracker.reset();
 
         if (displayManager != null && displayListener != null) {
