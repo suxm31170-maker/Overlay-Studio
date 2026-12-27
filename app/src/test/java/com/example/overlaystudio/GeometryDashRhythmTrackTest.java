@@ -39,6 +39,32 @@ public class GeometryDashRhythmTrackTest {
     }
 
     @Test
+    public void hudPercentageMapsToLevelCoordinates() {
+        assertEquals(100f, GeometryDashRhythmTrack.progressXFromPercent(
+                0f, 100f, 1100f), 0.001f);
+        assertEquals(600f, GeometryDashRhythmTrack.progressXFromPercent(
+                50f, 100f, 1100f), 0.001f);
+        assertEquals(1100f, GeometryDashRhythmTrack.progressXFromPercent(
+                100f, 100f, 1100f), 0.001f);
+    }
+
+    @Test
+    public void hudPercentageIsClamped() {
+        assertEquals(100f, GeometryDashRhythmTrack.progressXFromPercent(
+                -15f, 100f, 1100f), 0.001f);
+        assertEquals(1100f, GeometryDashRhythmTrack.progressXFromPercent(
+                150f, 100f, 1100f), 0.001f);
+    }
+
+    @Test
+    public void invalidLevelRangeReturnsNaN() {
+        assertTrue(Float.isNaN(GeometryDashRhythmTrack.progressXFromPercent(
+                50f, 200f, 200f)));
+        assertTrue(Float.isNaN(GeometryDashRhythmTrack.progressXFromPercent(
+                Float.NaN, 0f, 1000f)));
+    }
+
+    @Test
     public void invalidWidthReturnsNaNForCueMapping() {
         assertTrue(Float.isNaN(GeometryDashRhythmTrack.cueScreenX(
                 50f, 10f, 0f, 0.28f, 360f)));
