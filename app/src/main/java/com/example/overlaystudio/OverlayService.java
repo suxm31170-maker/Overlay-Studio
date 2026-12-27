@@ -37,6 +37,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import org.json.JSONArray;
+
 public class OverlayService extends Service {
     public static final String ACTION_SYNC_COMMANDS =
             "com.example.overlaystudio.SYNC_COMMANDS";
@@ -62,6 +64,10 @@ public class OverlayService extends Service {
     private TextView counterText;
     private TextView scriptStatusText;
     private TextView screenAnalysisText;
+    private GeometryDashRhythmBarView geometryDashRhythmBarView;
+    private TextView geometryDashRhythmStatus;
+    private float rhythmLevelStartX;
+    private float rhythmLevelEndX;
     private boolean screenReceiverRegistered = false;
     private Button timerButton;
     private Button collapseButton;
@@ -119,6 +125,15 @@ public class OverlayService extends Service {
         CommandEffects effects;
         CommandScriptEngine.Session session;
     }
+
+    private final Runnable rhythmProgressTick = new Runnable() {
+        @Override
+        public void run() {
+            if (destroying || geometryDashRhythmBarView == null) return;
+            updateGeometryDashRhythmBar();
+            handler.postDelayed(this, 200L);
+        }
+    };
 
     private final Runnable timerTick = new Runnable() {
         @Override
@@ -326,6 +341,8 @@ public class OverlayService extends Service {
         screenAnalysisText.setPadding(0, dp(4), 0, dp(4));
         toolsPanel.addView(screenAnalysisText);
 
+        addGeometryDashRhythmPanel(toolsPanel);
+
         customButtonsPanel = new LinearLayout(this);
         customButtonsPanel.setOrientation(LinearLayout.VERTICAL);
         toolsPanel.addView(customButtonsPanel);
@@ -431,11 +448,88 @@ public class OverlayService extends Service {
         try {
             windowManager.addView(floatingView, params);
             applyScriptEffects();
+            if (geometryDashRhythmBarView != null) {
+                handler.removeCallbacks(rhythmProgressTick);
+                handler.post(rhythmProgressTick);
+            }
         } catch (WindowManager.BadTokenException | SecurityException error) {
             floatingView = null;
             toolboxCard = null;
             stopSelf();
         }
+    }
+
+    private void addGeometryDashRhythmPanel(LinearLayout panel) {
+        android.content.SharedPreferences capturePreferences =
+                getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE);
+        String selectedProfile = capturePreferences.getString("selected_profile",
+                ScreenCaptureService.PROFILE_GEOMETRY_DASH);
+        if (!ScreenCaptureService.PROFILE_GEOMETRY_DASH.equals(selectedProfile)) return;
+
+        int levelId = capturePreferences.getInt("geometry_dash_selected_level_id", 1);
+        if (levelId < 1 || levelId > 22) levelId = 1;
+
+        JSONArray events = OfficialLevelLibrary.getLevelEventSequence(this, levelId);
+        float[] bounds = OfficialLevelLibrary.getLevelXBounds(this, levelId);
+        if (events.length() == 0 || bounds == null || bounds.length < 2) return;
+
+        rhythmLevelStartX = Math.min(0f, bounds[0]);
+        rhythmLevelEndX = bounds[1];
+        if (!Float.isFinite(rhythmLevelStartX) || !Float.isFinite(rhythmLevelEndX)
+                || rhythmLevelEndX <= rhythmLevelStartX) return;
+
+        TextView title = makeText(
+                "GEOMETRY DASH • " + OfficialLevelLibrary.getClassicLevelName(levelId),
+                11, Color.LTGRAY);
+        title.setTypeface(null, android.graphics.Typeface.BOLD);
+        title.setPadding(0, dp(10), 0, dp(3));
+        panel.addView(title);
+
+        geometryDashRhythmBarView = new GeometryDashRhythmBarView(this);
+        geometryDashRhythmBarView.setEvents(events);
+        geometryDashRhythmBarView.setWorldUnitsPerWidth(360f);
+        geometryDashRhythmBarView.setProgressX(rhythmLevelStartX);
+        geometryDashRhythmBarView.setEmptyMessage("Waiting for detected level progress");
+        panel.addView(geometryDashRhythmBarView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(92)));
+
+        geometryDashRhythmStatus = makeText("Waiting for Geometry Dash progress...", 11,
+                Color.WHITE);
+        geometryDashRhythmStatus.setPadding(0, dp(3), 0, dp(4));
+        panel.addView(geometryDashRhythmStatus);
+    }
+
+    private void updateGeometryDashRhythmBar() {
+        if (geometryDashRhythmBarView == null || geometryDashRhythmStatus == null) return;
+
+        android.content.SharedPreferences preferences =
+                getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE);
+        boolean captureActive = preferences.getBoolean("active", false);
+        boolean detected = preferences.getBoolean("geometry_dash_progress_detected", false);
+        float percent = preferences.getFloat("geometry_dash_progress_percent", -1f);
+        long updatedAt = preferences.getLong("geometry_dash_progress_updated_at", 0L);
+        long age = updatedAt <= 0L ? Long.MAX_VALUE
+                : Math.max(0L, SystemClock.elapsedRealtime() - updatedAt);
+
+        boolean fresh = captureActive && detected && age <= 2500L
+                && Float.isFinite(percent) && percent >= 0f && percent <= 100f;
+        if (!fresh) {
+            geometryDashRhythmStatus.setText(captureActive
+                    ? "Reading Geometry Dash progress bar..."
+                    : "Start screen analysis to synchronize this rhythm bar.");
+            return;
+        }
+
+        float progressX = GeometryDashRhythmTrack.progressXFromPercent(
+                percent, rhythmLevelStartX, rhythmLevelEndX);
+        if (!Float.isFinite(progressX)) {
+            geometryDashRhythmStatus.setText("Level progress range is unavailable.");
+            return;
+        }
+
+        geometryDashRhythmBarView.setProgressX(progressX);
+        geometryDashRhythmStatus.setText(String.format(Locale.getDefault(),
+                "LIVE • estimated %.1f%% • X %.0f", percent, progressX));
     }
 
     private void saveOverlayPosition() {
@@ -665,6 +759,7 @@ public class OverlayService extends Service {
     public void onDestroy() {
         destroying = true;
         handler.removeCallbacks(timerTick);
+        handler.removeCallbacks(rhythmProgressTick);
         if (screenReceiverRegistered) {
             try {
                 unregisterReceiver(screenAnalysisReceiver);
