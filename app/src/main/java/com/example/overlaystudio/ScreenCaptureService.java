@@ -40,8 +40,12 @@ public class ScreenCaptureService extends Service {
 
     private static final String CHANNEL_ID = "overlay_studio_screen_capture";
     private static final int NOTIFICATION_ID = 2;
-    private static final int SAMPLE_WIDTH = 96;
-    private static final long MIN_FRAME_INTERVAL_MS = 250L;
+    private static final int GEOMETRY_DASH_SAMPLE_WIDTH = 320;
+    private static final int WILD_RIFT_SAMPLE_WIDTH = 192;
+    private static final int BRAWL_STARS_SAMPLE_WIDTH = 160;
+    private static final int GENERAL_SAMPLE_WIDTH = 128;
+    private static final long GEOMETRY_DASH_FRAME_INTERVAL_MS = 100L;
+    private static final long DEFAULT_FRAME_INTERVAL_MS = 250L;
 
     private MediaProjection projection;
     private MediaProjection.Callback projectionCallback;
@@ -245,14 +249,14 @@ public class ScreenCaptureService extends Service {
             if (image == null || resourcesReleased) return;
 
             long now = SystemClock.elapsedRealtime();
-            if (now - lastProcessedAt < MIN_FRAME_INTERVAL_MS) return;
+            if (now - lastProcessedAt < getMinimumFrameIntervalMs()) return;
             lastProcessedAt = now;
 
-            int sampleHeight = Math.max(24,
-                    Math.min(160, Math.round(SAMPLE_WIDTH
-                            * (image.getHeight() / (float) image.getWidth()))));
-            int[] pixels = copySample(image, SAMPLE_WIDTH, sampleHeight);
-            latestMetrics = ScreenFrameAnalyzer.analyze(pixels, SAMPLE_WIDTH, sampleHeight);
+            int sampleWidth = getSampleWidth();
+            int sampleHeight = Math.max(24, Math.round(sampleWidth
+                    * (image.getHeight() / (float) image.getWidth())));
+            int[] pixels = copySample(image, sampleWidth, sampleHeight);
+            latestMetrics = ScreenFrameAnalyzer.analyze(pixels, sampleWidth, sampleHeight);
             framesInInterval++;
 
             if (now - lastStatusAt >= 1000L) {
@@ -266,6 +270,19 @@ public class ScreenCaptureService extends Service {
         } finally {
             if (image != null) image.close();
         }
+    }
+
+    private int getSampleWidth() {
+        if (PROFILE_GEOMETRY_DASH.equals(profile)) return GEOMETRY_DASH_SAMPLE_WIDTH;
+        if (PROFILE_WILD_RIFT.equals(profile)) return WILD_RIFT_SAMPLE_WIDTH;
+        if (PROFILE_BRAWL_STARS.equals(profile)) return BRAWL_STARS_SAMPLE_WIDTH;
+        return GENERAL_SAMPLE_WIDTH;
+    }
+
+    private long getMinimumFrameIntervalMs() {
+        return PROFILE_GEOMETRY_DASH.equals(profile)
+                ? GEOMETRY_DASH_FRAME_INTERVAL_MS
+                : DEFAULT_FRAME_INTERVAL_MS;
     }
 
     private int[] copySample(Image image, int targetWidth, int targetHeight) {

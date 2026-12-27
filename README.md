@@ -14,6 +14,9 @@ Overlay Studio is a user-started Android floating toolbox. It includes a counter
 - Script editor with isolated preview.
 - Custom floating buttons created by scripts.
 - Per-command script errors disable only the failing command.
+- User-authorized screen capture with a persistent Stop notification.
+- Local low-resolution screen sampling with separate capture profiles for Geometry Dash, Brawl Stars and Wild Rift.
+- Screen orientation changes are handled by resizing the capture display.
 
 ## Creating a command
 
@@ -75,3 +78,16 @@ Local tasks:
 Automated tests cover JavaScript validation, lifecycle hooks, persistent callback state, disabled callbacks, sandbox visibility, opacity limits, colour validation, preview isolation and the execution timeout.
 
 The unit tests do not replace testing the actual floating window, permission flow and Android foreground-service lifecycle on a physical device.
+
+## Screen Analyzer
+
+Open **Screen Analyzer** from the main screen, choose a game profile and tap **Start screen analysis**. Android displays a consent screen for every session. Stop capture from the app or the persistent notification.
+
+The initial capture foundation samples frames locally in memory. It does not save screenshots, upload screen contents, capture microphone audio or send game input. Geometry Dash currently uses a higher sampling rate and wider frame sample than the MOBA profiles. The current frame metrics are capture diagnostics, not obstacle recognition or tactical recommendations.
+
+Game-specific analysis is a separate development stage:
+- Geometry Dash: detect obstacles and estimate upcoming tap windows, then visualize those estimates as a scrolling timing lane. It cannot guarantee full level coverage from screenshots alone; custom levels need to be analyzed while they are played or supplied as level data.
+- Brawl Stars: recognize arena layout, player and opponent locations, and tactical zones.
+- Wild Rift: inspect the minimap, visible player/enemy markers and objective-state cues.
+
+Screen capture requires the Android media-projection foreground service permission and explicit user consent for each session. The notification provides a Stop action. Overlay permission is separate and is needed only to display the floating analysis status over the game.
