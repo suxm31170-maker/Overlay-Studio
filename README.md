@@ -1,2 +1,77 @@
-# Overlay-Studio
-My personal Android overlay app
+# Overlay Studio
+
+Overlay Studio is a user-started Android floating toolbox. It includes a counter, a stopwatch and a local command manager.
+
+## Features
+
+- Floating toolbox that can be moved around the screen.
+- Collapse and expand controls.
+- Saved screen position and expanded/collapsed state.
+- Counter value saved locally.
+- Stopwatch with hours, minutes and seconds. It pauses when the service is closed and restores its elapsed time when reopened.
+- Up to 30 saved JavaScript commands.
+- Independent ON/OFF state for each command.
+- Script editor with isolated preview.
+- Custom floating buttons created by scripts.
+- Per-command script errors disable only the failing command.
+
+## Creating a command
+
+1. Open Overlay Studio and tap Add command.
+2. Give the command a name.
+3. Paste or write JavaScript.
+4. Tap Test code to preview the command without changing the real overlay.
+5. Tap Save command.
+6. Turn its switch ON in the command list.
+
+Use onEnable() for setup and onDisable() for cleanup. Put command actions inside these functions rather than at the top level.
+
+Example:
+
+    function onEnable() {
+        overlay.setText("My command is ON");
+        overlay.setColor("#263F70");
+        overlay.setOpacity(0.9);
+
+        overlay.addButton("Say hello", function() {
+            overlay.toast("Hello from Overlay Studio!");
+        });
+    }
+
+    function onDisable() {
+        overlay.reset();
+    }
+
+## Script API
+
+- overlay.toast("Message"): display a short message.
+- overlay.setText("Text"): change the toolbox status line.
+- overlay.setColor("#263F70"): change the toolbox background. Use #RRGGBB or #AARRGGBB.
+- overlay.setOpacity(0.8): set the toolbox opacity from 0.15 to 1.0.
+- overlay.addButton("Label", function() { ... }): add a clickable floating button.
+- overlay.clearButtons(): remove buttons created by that command.
+- overlay.reset(): reset that command's text, colour, opacity and buttons.
+
+The JavaScript API is intentionally limited. Scripts cannot access Android classes, files, the network or other apps, and they cannot control or click other apps.
+
+## Limits and command priority
+
+- Maximum 30 saved commands.
+- Maximum 30,000 characters per script.
+- Each script action has a 300 ms execution limit.
+- Maximum 8 buttons per command and 16 visible custom buttons in total.
+- Commands are applied in saved order. For shared style settings, the last enabled command that sets a value wins. Buttons from enabled commands are combined.
+- Turning a command OFF removes its buttons and effects. Its onDisable() function can also perform cleanup.
+
+## Build and test
+
+The GitHub Actions workflow runs the local JVM unit tests before building the debug APK.
+
+Local tasks:
+
+    gradle --no-daemon :app:testDebugUnitTest
+    gradle --no-daemon :app:assembleDebug
+
+Automated tests cover JavaScript validation, lifecycle hooks, persistent callback state, disabled callbacks, sandbox visibility, opacity limits, colour validation, preview isolation and the execution timeout.
+
+The unit tests do not replace testing the actual floating window, permission flow and Android foreground-service lifecycle on a physical device.

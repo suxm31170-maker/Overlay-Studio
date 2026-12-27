@@ -70,12 +70,15 @@ public final class CommandScriptEngine {
     }
 
     public static void validate(final String code) throws Exception {
-        if (code == null || code.trim().isEmpty()) {
+        if (code == null) {
             throw new IllegalArgumentException("The script is empty.");
         }
         if (code.length() > MAX_SCRIPT_LENGTH) {
             throw new IllegalArgumentException(
                     "The script is too long (maximum 30,000 characters).");
+        }
+        if (code.trim().isEmpty()) {
+            throw new IllegalArgumentException("The script is empty.");
         }
 
         runWithContext(cx -> {
@@ -200,6 +203,12 @@ public final class CommandScriptEngine {
         return factory.call(action);
     }
 
+    private static boolean isSupportedColor(String color) {
+        return color != null
+                && (color.matches("#[0-9a-fA-F]{6}")
+                || color.matches("#[0-9a-fA-F]{8}"));
+    }
+
     public static class OverlayApi extends ScriptableObject {
         private Host host;
         private boolean active;
@@ -228,7 +237,13 @@ public final class CommandScriptEngine {
         }
 
         public void jsFunction_setColor(String color) {
-            if (active && host != null) host.setColor(limit(color, 24));
+            if (!active || host == null) return;
+            String safeColor = limit(color, 24);
+            if (!isSupportedColor(safeColor)) {
+                throw new IllegalArgumentException(
+                        "Use a hex colour such as #263F70 or #FF263F70.");
+            }
+            host.setColor(safeColor);
         }
 
         public void jsFunction_setOpacity(double opacity) {

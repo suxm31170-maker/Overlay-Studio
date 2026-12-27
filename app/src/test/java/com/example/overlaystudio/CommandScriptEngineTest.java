@@ -184,4 +184,35 @@ public class CommandScriptEngineTest {
             assertTrue(expected.getMessage().contains("300 ms"));
         }
     }
+    @Test
+    public void opacityIsClampedToSafeRange() throws Exception {
+        RecordingHost host = new RecordingHost();
+        CommandScriptEngine.Session session = CommandScriptEngine.create(
+                "function onEnable() {" +
+                " overlay.setOpacity(10);" +
+                " overlay.setOpacity(-5);" +
+                "}",
+                host);
+
+        session.enable();
+        assertEquals("opacity:1.0", host.messages.get(0));
+        assertEquals("opacity:0.15", host.messages.get(1));
+    }
+
+    @Test
+    public void invalidColourIsRejectedBeforeItCanAffectTheOverlay() throws Exception {
+        RecordingHost host = new RecordingHost();
+        CommandScriptEngine.Session session = CommandScriptEngine.create(
+                "function onEnable() { overlay.setColor('not-a-colour'); }",
+                host);
+
+        try {
+            session.enable();
+            fail("Invalid colours should be rejected.");
+        } catch (Exception expected) {
+            assertTrue(expected.getMessage().contains("hex colour"));
+        }
+        assertTrue(host.messages.isEmpty());
+    }
+
 }

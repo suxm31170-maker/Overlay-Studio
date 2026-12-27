@@ -110,6 +110,17 @@ public class OverlayService extends Service {
                 getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         counter = preferences.getInt("counter", 0);
         expanded = preferences.getBoolean("expanded", true);
+        elapsedBeforeStart = Math.max(0L, preferences.getLong("elapsed_ms", 0L));
+
+        // Recover a stopwatch that was running when Android stopped the service process.
+        if (preferences.getBoolean("timer_running", false)) {
+            long savedStart = preferences.getLong("timer_started_at", 0L);
+            long now = SystemClock.elapsedRealtime();
+            if (savedStart > 0L && now >= savedStart) {
+                elapsedBeforeStart += now - savedStart;
+            }
+            saveTimerState(false);
+        }
     }
 
     @Override
@@ -236,7 +247,7 @@ public class OverlayService extends Service {
 
         LinearLayout timerRow = new LinearLayout(this);
         timerRow.setGravity(Gravity.CENTER_VERTICAL);
-        timerText = makeText("00:00:00", 20, Color.WHITE);
+        timerText = makeText(formatElapsed(elapsedBeforeStart), 20, Color.WHITE);
         timerRow.addView(timerText, new LinearLayout.LayoutParams(0, dp(48), 1));
 
         timerButton = makeButton("Start");
@@ -383,6 +394,14 @@ public class OverlayService extends Service {
         long seconds = totalSeconds % 60L;
         return String.format(Locale.getDefault(), "%02d:%02d:%02d",
                 hours, minutes, seconds);
+    }
+
+    private void saveTimerState(boolean running) {
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                .putLong("elapsed_ms", elapsedBeforeStart)
+                .putBoolean("timer_running", running)
+                .putLong("timer_started_at", running ? startedAt : 0L)
+                .apply();
     }
 
     private CommandScriptEngine.Host createHost(CommandEffects effects) {
@@ -555,10 +574,12 @@ public class OverlayService extends Service {
             handler.removeCallbacks(timerTick);
             timerButton.setText("Start");
             timerText.setText(formatElapsed(elapsedBeforeStart));
+            saveTimerState(false);
         } else {
             startedAt = SystemClock.elapsedRealtime();
             timerRunning = true;
             timerButton.setText("Pause");
+            saveTimerState(true);
             handler.removeCallbacks(timerTick);
             handler.post(timerTick);
         }
@@ -571,13 +592,19 @@ public class OverlayService extends Service {
         startedAt = 0L;
         if (timerText != null) timerText.setText("00:00:00");
         if (timerButton != null) timerButton.setText("Start");
+        saveTimerState(false);
     }
 
     @Override
     public void onDestroy() {
         destroying = true;
         handler.removeCallbacks(timerTick);
+        if (timerRunning) {
+            elapsedBeforeStart += Math.max(
+                    0L, SystemClock.elapsedRealtime() - startedAt);
+        }
         timerRunning = false;
+        saveTimerState(false);
         saveOverlayPosition();
 
         for (CommandRuntime runtime : commandRuntimes.values()) {
