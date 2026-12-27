@@ -6,7 +6,7 @@ import java.util.regex.Pattern;
 /** Extracts Geometry Dash's explicit percentage token from OCR output. */
 public final class GeometryDashPercentageReader {
     private static final Pattern PERCENT_TOKEN =
-            Pattern.compile("(?<![0-9])([0-9]{1,3})\\s*%(?![0-9])");
+            Pattern.compile("(?<![0-9.+-])([0-9]{1,3})\\s*%(?![0-9])");
 
     private GeometryDashPercentageReader() { }
 
