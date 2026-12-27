@@ -33,6 +33,17 @@ import java.util.zip.ZipFile;
 public final class OfficialLevelLibrary {
     private OfficialLevelLibrary() { }
 
+    /** Returns the 22 official classic level names in their built-in order. */
+    public static String[] getClassicLevelNames() {
+        return LEVEL_NAMES.clone();
+    }
+
+    /** Returns the official classic level name, or a safe fallback for an invalid ID. */
+    public static String getClassicLevelName(int levelId) {
+        if (levelId < 1 || levelId > LEVEL_NAMES.length) return "Unknown level";
+        return LEVEL_NAMES[levelId - 1];
+    }
+
     public static final String GAME_PACKAGE = "com.robtopx.geometryjump";
     private static final String CACHE_NAME = "official_level_data.json.gz";
     // The official 13-character prefix restored before URL-safe Base64/GZIP decoding.
