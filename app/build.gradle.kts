@@ -7,11 +7,11 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.example.overlaystudio"
+        applicationId = "com.example.overlaystudio.preview"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "1.5"
+        versionCode = 7
+        versionName = "1.5-preview"
     }
 
     compileOptions {
