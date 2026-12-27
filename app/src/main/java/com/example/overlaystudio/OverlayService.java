@@ -64,9 +64,13 @@ public class OverlayService extends Service {
     private TextView counterText;
     private TextView scriptStatusText;
     private TextView screenAnalysisText;
+    private View rhythmFloatingView;
+    private LayoutParams rhythmFloatingParams;
+    private LinearLayout rhythmFloatingCard;
     private GeometryDashRhythmBarView geometryDashRhythmBarView;
     private TextView geometryDashRhythmTitle;
     private TextView geometryDashRhythmStatus;
+    private Button rhythmToggleButton;
     private float rhythmLevelStartX;
     private float rhythmLevelEndX;
     private boolean screenReceiverRegistered = false;
@@ -212,12 +216,8 @@ public class OverlayService extends Service {
         }
 
         if (floatingView == null) showFloatingToolbox();
-        else if (toolsPanel != null) addGeometryDashRhythmPanel(toolsPanel);
         if (floatingView != null) syncEnabledCommands();
-        if (geometryDashRhythmBarView != null) {
-            handler.removeCallbacks(rhythmProgressTick);
-            handler.post(rhythmProgressTick);
-        }
+        refreshGeometryDashRhythmBar();
         return START_NOT_STICKY;
     }
 
@@ -347,7 +347,17 @@ public class OverlayService extends Service {
         screenAnalysisText.setPadding(0, dp(4), 0, dp(4));
         toolsPanel.addView(screenAnalysisText);
 
-        addGeometryDashRhythmPanel(toolsPanel);
+        rhythmToggleButton = makeButton("Hide Rhythm Bar");
+        toolsPanel.addView(rhythmToggleButton, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+        rhythmToggleButton.setOnClickListener(v -> {
+            if (rhythmFloatingView == null) {
+                showGeometryDashRhythmBar();
+            } else {
+                hideGeometryDashRhythmBar(true);
+            }
+        });
+        updateRhythmToggleButton();
 
         customButtonsPanel = new LinearLayout(this);
         customButtonsPanel.setOrientation(LinearLayout.VERTICAL);
@@ -465,32 +475,170 @@ public class OverlayService extends Service {
         }
     }
 
-    private void addGeometryDashRhythmPanel(LinearLayout panel) {
+    private static final String RHYTHM_PREFS = "overlay_studio_rhythm_bar";
+
+    private void refreshGeometryDashRhythmBar() {
+        android.content.SharedPreferences preferences =
+                getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE);
+        String selectedProfile = preferences.getString("selected_profile",
+                ScreenCaptureService.PROFILE_GEOMETRY_DASH);
+        boolean visible = getSharedPreferences(RHYTHM_PREFS, MODE_PRIVATE)
+                .getBoolean("visible", true);
+
+        if (!ScreenCaptureService.PROFILE_GEOMETRY_DASH.equals(selectedProfile)) {
+            removeGeometryDashRhythmWindow();
+            return;
+        }
+
+        if (!visible) {
+            updateRhythmToggleButton();
+            return;
+        }
+
+        if (rhythmFloatingView == null) {
+            showGeometryDashRhythmBar();
+            return;
+        }
+
+        configureGeometryDashRhythmBar();
+        updateRhythmToggleButton();
+    }
+
+    private void showGeometryDashRhythmBar() {
+        if (rhythmFloatingView != null) return;
+
         android.content.SharedPreferences capturePreferences =
                 getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE);
         String selectedProfile = capturePreferences.getString("selected_profile",
                 ScreenCaptureService.PROFILE_GEOMETRY_DASH);
-        if (!ScreenCaptureService.PROFILE_GEOMETRY_DASH.equals(selectedProfile)) return;
+        if (!ScreenCaptureService.PROFILE_GEOMETRY_DASH.equals(selectedProfile)) {
+            Toast.makeText(this, "Select the Geometry Dash profile first.",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
 
+        int levelId = capturePreferences.getInt("geometry_dash_selected_level_id", 1);
+        if (levelId < 1 || levelId > 22) levelId = 1;
+        JSONArray events = OfficialLevelLibrary.getLevelEventSequence(this, levelId);
+        float[] bounds = OfficialLevelLibrary.getLevelXBounds(this, levelId);
+        if (events.length() == 0 || bounds == null || bounds.length < 2) {
+            Toast.makeText(this, "Import the official Geometry Dash levels first.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        rhythmLevelStartX = Math.min(0f, bounds[0]);
+        rhythmLevelEndX = bounds[1];
+        if (!Float.isFinite(rhythmLevelStartX) || !Float.isFinite(rhythmLevelEndX)
+                || rhythmLevelEndX <= rhythmLevelStartX) {
+            Toast.makeText(this, "The selected level has invalid coordinate data.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(10), dp(7), dp(10), dp(7));
+        card.setBackground(roundedBackground(DEFAULT_CARD_COLOR, Color.rgb(90, 135, 230)));
+        card.setElevation(dp(10));
+        rhythmFloatingCard = card;
+
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView dragHandle = makeText("⠿", 20, Color.LTGRAY);
+        dragHandle.setGravity(Gravity.CENTER);
+        dragHandle.setContentDescription("Drag rhythm bar to move it");
+        header.addView(dragHandle, new LinearLayout.LayoutParams(dp(32), dp(34)));
+
+        geometryDashRhythmTitle = makeText(
+                OfficialLevelLibrary.getClassicLevelName(levelId), 11, Color.WHITE);
+        geometryDashRhythmTitle.setTypeface(null, android.graphics.Typeface.BOLD);
+        geometryDashRhythmTitle.setSingleLine(true);
+        geometryDashRhythmTitle.setMaxLines(1);
+        header.addView(geometryDashRhythmTitle,
+                new LinearLayout.LayoutParams(0, dp(34), 1f));
+
+        Button close = makeButton("×");
+        close.setContentDescription("Hide rhythm bar");
+        close.setMinWidth(dp(38));
+        close.setPadding(0, 0, 0, 0);
+        header.addView(close, new LinearLayout.LayoutParams(dp(40), dp(34)));
+        close.setOnClickListener(v -> hideGeometryDashRhythmBar(true));
+        card.addView(header);
+
+        geometryDashRhythmBarView = new GeometryDashRhythmBarView(this);
+        geometryDashRhythmBarView.setEvents(events);
+        geometryDashRhythmBarView.setWorldUnitsPerWidth(360f);
+        geometryDashRhythmBarView.setEmptyMessage("Waiting for detected level progress");
+        geometryDashRhythmBarView.setProgressX(rhythmLevelStartX);
+        card.addView(geometryDashRhythmBarView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(88)));
+
+        geometryDashRhythmStatus = makeText(
+                "Start screen analysis to synchronize this rhythm bar.", 10, Color.WHITE);
+        geometryDashRhythmStatus.setPadding(dp(2), dp(3), dp(2), 0);
+        card.addView(geometryDashRhythmStatus);
+
+        int screenWidth = getResources().getDisplayMetrics().widthPixels;
+        int screenHeight = getResources().getDisplayMetrics().heightPixels;
+        int defaultX = dp(12);
+        int defaultY = Math.max(dp(90), Math.round(screenHeight * 0.58f));
+        android.content.SharedPreferences positionPreferences =
+                getSharedPreferences(RHYTHM_PREFS, MODE_PRIVATE);
+
+        rhythmFloatingParams = new LayoutParams(
+                Math.min(dp(340), Math.max(dp(180), screenWidth - dp(24))),
+                LayoutParams.WRAP_CONTENT,
+                LayoutParams.TYPE_APPLICATION_OVERLAY,
+                LayoutParams.FLAG_NOT_FOCUSABLE | LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT);
+        rhythmFloatingParams.gravity = Gravity.TOP | Gravity.START;
+        rhythmFloatingParams.x = Math.max(0, Math.min(
+                Math.max(0, screenWidth - dp(180)),
+                positionPreferences.getInt("x", defaultX)));
+        rhythmFloatingParams.y = Math.max(0, Math.min(
+                Math.max(0, screenHeight - dp(130)),
+                positionPreferences.getInt("y", defaultY)));
+
+        attachRhythmDragHandle(dragHandle);
+        rhythmFloatingView = card;
+        try {
+            windowManager.addView(rhythmFloatingView, rhythmFloatingParams);
+            getSharedPreferences(RHYTHM_PREFS, MODE_PRIVATE).edit()
+                    .putBoolean("visible", true)
+                    .apply();
+            updateRhythmToggleButton();
+            handler.removeCallbacks(rhythmProgressTick);
+            handler.post(rhythmProgressTick);
+        } catch (WindowManager.BadTokenException | SecurityException error) {
+            rhythmFloatingView = null;
+            rhythmFloatingCard = null;
+            rhythmFloatingParams = null;
+            geometryDashRhythmBarView = null;
+            geometryDashRhythmTitle = null;
+            geometryDashRhythmStatus = null;
+            Toast.makeText(this, "Could not display the floating rhythm bar.",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void configureGeometryDashRhythmBar() {
+        if (geometryDashRhythmBarView == null) return;
+        android.content.SharedPreferences capturePreferences =
+                getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE);
         int levelId = capturePreferences.getInt("geometry_dash_selected_level_id", 1);
         if (levelId < 1 || levelId > 22) levelId = 1;
 
         JSONArray events = OfficialLevelLibrary.getLevelEventSequence(this, levelId);
         float[] bounds = OfficialLevelLibrary.getLevelXBounds(this, levelId);
         if (events.length() == 0 || bounds == null || bounds.length < 2) {
-            if (geometryDashRhythmBarView == null) {
-                geometryDashRhythmStatus = makeText(
-                        "Import official levels to enable the rhythm bar.", 11, Color.WHITE);
-                geometryDashRhythmStatus.setPadding(0, dp(8), 0, dp(4));
-                panel.addView(geometryDashRhythmStatus);
-            } else {
-                geometryDashRhythmBarView.setEvents(new JSONArray());
-                geometryDashRhythmBarView.setEmptyMessage(
-                        "Import official level data to enable this track.");
-                if (geometryDashRhythmStatus != null) {
-                    geometryDashRhythmStatus.setText(
-                            "Import official levels to enable the rhythm bar.");
-                }
+            geometryDashRhythmBarView.setEvents(new JSONArray());
+            geometryDashRhythmBarView.setEmptyMessage(
+                    "Import official level data to enable this track.");
+            if (geometryDashRhythmStatus != null) {
+                geometryDashRhythmStatus.setText(
+                        "Import official levels to enable the rhythm bar.");
             }
             return;
         }
@@ -499,35 +647,107 @@ public class OverlayService extends Service {
         float endX = bounds[1];
         if (!Float.isFinite(startX) || !Float.isFinite(endX) || endX <= startX) return;
 
-        if (geometryDashRhythmBarView == null) {
-            geometryDashRhythmTitle = makeText("", 11, Color.LTGRAY);
-            geometryDashRhythmTitle.setTypeface(null, android.graphics.Typeface.BOLD);
-            geometryDashRhythmTitle.setPadding(0, dp(10), 0, dp(3));
-            panel.addView(geometryDashRhythmTitle);
-
-            geometryDashRhythmBarView = new GeometryDashRhythmBarView(this);
-            geometryDashRhythmBarView.setWorldUnitsPerWidth(360f);
-            panel.addView(geometryDashRhythmBarView, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(92)));
-
-            if (geometryDashRhythmStatus == null) {
-                geometryDashRhythmStatus = makeText(
-                        "Waiting for Geometry Dash progress...", 11, Color.WHITE);
-                geometryDashRhythmStatus.setPadding(0, dp(3), 0, dp(4));
-                panel.addView(geometryDashRhythmStatus);
-            }
-        }
-
-        geometryDashRhythmTitle.setText(
-                "GEOMETRY DASH • " + OfficialLevelLibrary.getClassicLevelName(levelId));
-        geometryDashRhythmBarView.setEvents(events);
-        geometryDashRhythmBarView.setEmptyMessage("Waiting for detected level progress");
         rhythmLevelStartX = startX;
         rhythmLevelEndX = endX;
-        geometryDashRhythmBarView.setProgressX(rhythmLevelStartX);
-        if (geometryDashRhythmStatus != null) {
-            geometryDashRhythmStatus.setText("Waiting for Geometry Dash progress...");
+        geometryDashRhythmTitle.setText(
+                OfficialLevelLibrary.getClassicLevelName(levelId));
+        geometryDashRhythmBarView.setEvents(events);
+        geometryDashRhythmBarView.setProgressX(startX);
+    }
+
+    private void hideGeometryDashRhythmBar(boolean saveHiddenState) {
+        handler.removeCallbacks(rhythmProgressTick);
+        removeGeometryDashRhythmWindow();
+        if (saveHiddenState) {
+            getSharedPreferences(RHYTHM_PREFS, MODE_PRIVATE).edit()
+                    .putBoolean("visible", false)
+                    .apply();
         }
+        updateRhythmToggleButton();
+    }
+
+    private void removeGeometryDashRhythmWindow() {
+        handler.removeCallbacks(rhythmProgressTick);
+        if (rhythmFloatingView != null) {
+            try {
+                windowManager.removeView(rhythmFloatingView);
+            } catch (IllegalArgumentException | WindowManager.BadTokenException ignored) {
+                // The window may already have been removed by Android.
+            }
+        }
+        rhythmFloatingView = null;
+        rhythmFloatingParams = null;
+        rhythmFloatingCard = null;
+        geometryDashRhythmBarView = null;
+        geometryDashRhythmTitle = null;
+        geometryDashRhythmStatus = null;
+        updateRhythmToggleButton();
+    }
+
+    private void updateRhythmToggleButton() {
+        if (rhythmToggleButton != null) {
+            rhythmToggleButton.setText(
+                    rhythmFloatingView == null ? "Show Rhythm Bar" : "Hide Rhythm Bar");
+        }
+    }
+
+    private void attachRhythmDragHandle(View handle) {
+        handle.setOnTouchListener(new View.OnTouchListener() {
+            private int initialX;
+            private int initialY;
+            private float touchX;
+            private float touchY;
+            private boolean moved;
+
+            @Override
+            public boolean onTouch(View view, MotionEvent event) {
+                if (rhythmFloatingParams == null || rhythmFloatingView == null) return false;
+                switch (event.getAction()) {
+                    case MotionEvent.ACTION_DOWN:
+                        initialX = rhythmFloatingParams.x;
+                        initialY = rhythmFloatingParams.y;
+                        touchX = event.getRawX();
+                        touchY = event.getRawY();
+                        moved = false;
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        float dx = event.getRawX() - touchX;
+                        float dy = event.getRawY() - touchY;
+                        if (Math.abs(dx) > dp(3) || Math.abs(dy) > dp(3)) moved = true;
+                        if (moved) {
+                            int width = getResources().getDisplayMetrics().widthPixels;
+                            int height = getResources().getDisplayMetrics().heightPixels;
+                            int viewWidth = rhythmFloatingCard.getWidth() > 0
+                                    ? rhythmFloatingCard.getWidth() : dp(340);
+                            int viewHeight = rhythmFloatingCard.getHeight() > 0
+                                    ? rhythmFloatingCard.getHeight() : dp(130);
+                            rhythmFloatingParams.x = Math.max(0, Math.min(
+                                    Math.max(0, width - viewWidth),
+                                    initialX + Math.round(dx)));
+                            rhythmFloatingParams.y = Math.max(0, Math.min(
+                                    Math.max(0, height - viewHeight),
+                                    initialY + Math.round(dy)));
+                            try {
+                                windowManager.updateViewLayout(
+                                        rhythmFloatingView, rhythmFloatingParams);
+                            } catch (IllegalArgumentException | WindowManager.BadTokenException ignored) {
+                                // Android may remove overlay windows during a screen transition.
+                            }
+                        }
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        if (rhythmFloatingParams != null) {
+                            getSharedPreferences(RHYTHM_PREFS, MODE_PRIVATE).edit()
+                                    .putInt("x", rhythmFloatingParams.x)
+                                    .putInt("y", rhythmFloatingParams.y)
+                                    .apply();
+                        }
+                        return true;
+                }
+                return false;
+            }
+        });
     }
 
     private void updateGeometryDashRhythmBar() {
@@ -816,6 +1036,7 @@ public class OverlayService extends Service {
         }
         commandRuntimes.clear();
 
+        removeGeometryDashRhythmWindow();
         if (floatingView != null) {
             try {
                 windowManager.removeView(floatingView);
@@ -829,6 +1050,7 @@ public class OverlayService extends Service {
         customButtonsPanel = null;
         toolsScrollView = null;
         scriptStatusText = null;
+        rhythmToggleButton = null;
         stopForeground(true);
         super.onDestroy();
     }
