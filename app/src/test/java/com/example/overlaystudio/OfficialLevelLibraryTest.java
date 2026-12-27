@@ -4,9 +4,14 @@ import org.junit.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.util.Base64;
 import java.util.zip.GZIPOutputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
@@ -68,6 +73,35 @@ public class OfficialLevelLibraryTest {
         assertEquals(120.0f, events.get(0).x, 0.001f);
         assertEquals(36, events.get(1).id);
         assertEquals(300.0f, events.get(1).x, 0.001f);
+    }
+
+    @Test
+    public void findsLevelDataInSplitApkWhenBaseApkDoesNotContainIt() throws Exception {
+        File baseApk = createTestApk(null);
+        byte[] expected = new byte[]{10, 20, 30, 40};
+        File splitApk = createTestApk(expected);
+
+        try {
+            byte[] actual = OfficialLevelLibrary.readLevelDataFromApks(
+                    new File[]{baseApk, splitApk});
+            assertArrayEquals(expected, actual);
+        } finally {
+            baseApk.delete();
+            splitApk.delete();
+        }
+    }
+
+    private File createTestApk(byte[] levelData) throws Exception {
+        File apk = File.createTempFile("gd-level-data", ".apk");
+        apk.deleteOnExit();
+        try (ZipOutputStream zip = new ZipOutputStream(new FileOutputStream(apk))) {
+            if (levelData != null) {
+                zip.putNextEntry(new ZipEntry("assets/Resources/LevelData.plist"));
+                zip.write(levelData);
+                zip.closeEntry();
+            }
+        }
+        return apk;
     }
 
     private String makeOfficialEncoding(String raw) throws Exception {
