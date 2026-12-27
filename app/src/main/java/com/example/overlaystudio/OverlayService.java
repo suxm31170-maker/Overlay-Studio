@@ -510,10 +510,12 @@ public class OverlayService extends Service {
             panel.addView(geometryDashRhythmBarView, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(92)));
 
-            geometryDashRhythmStatus = makeText(
-                    "Waiting for Geometry Dash progress...", 11, Color.WHITE);
-            geometryDashRhythmStatus.setPadding(0, dp(3), 0, dp(4));
-            panel.addView(geometryDashRhythmStatus);
+            if (geometryDashRhythmStatus == null) {
+                geometryDashRhythmStatus = makeText(
+                        "Waiting for Geometry Dash progress...", 11, Color.WHITE);
+                geometryDashRhythmStatus.setPadding(0, dp(3), 0, dp(4));
+                panel.addView(geometryDashRhythmStatus);
+            }
         }
 
         geometryDashRhythmTitle.setText(
