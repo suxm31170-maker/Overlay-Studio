@@ -258,8 +258,18 @@ public final class GeometryDashObstacleDetector {
             return new Detection("SPIKE", left, top, boxWidth, boxHeight, triangleScore);
         }
 
+        // A square's diagonal sample points can resemble a circle when the
+        // edge search tolerance is wide. Prefer a strong four-sided contour.
+        if (rectangleScore >= 0.82
+                && rectangleScore >= circleScore - 0.02
+                && rectangleScore > triangleScore) {
+            return new Detection("BLOCK", left, top, boxWidth, boxHeight, rectangleScore);
+        }
+
+        // Circular hazards should follow the round perimeter substantially
+        // better than they follow the four straight sides of a rectangle.
         if (circleScore >= 0.62
-                && circleScore >= rectangleScore
+                && circleScore > rectangleScore + 0.08
                 && circleScore > triangleScore) {
             return new Detection("SAW", left, top, boxWidth, boxHeight, circleScore);
         }
