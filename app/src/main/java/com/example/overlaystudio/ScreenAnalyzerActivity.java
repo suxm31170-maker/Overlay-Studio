@@ -29,6 +29,9 @@ public class ScreenAnalyzerActivity extends Activity {
 
     private String selectedProfile = ScreenCaptureService.PROFILE_GEOMETRY_DASH;
     private TextView statusText;
+    private TextView officialLevelsStatus;
+    private Button importOfficialLevelsButton;
+    private boolean officialImportInProgress = false;
     private RadioGroup profileGroup;
     private Spinner rhythmLevelSpinner;
     private SeekBar rhythmProgressSeekBar;
@@ -69,9 +72,10 @@ public class ScreenAnalyzerActivity extends Activity {
 
         TextView description = new TextView(this);
         description.setText(
-                "Choose a game profile, then allow Android to share the screen with Overlay Studio. " +
-                "The first version checks the live capture pipeline locally. Game-specific recognition " +
-                "and advice will be added in later stages."
+                "Choose Geometry Dash and a built-in level. Overlay Studio imports the official " +
+                "level data and opens the floating rhythm bar automatically when overlay access " +
+                "is allowed. Tap Start screen analysis and approve Android's screen-sharing prompt " +
+                "to synchronize the bar with live gameplay. The toolbox stopwatch is separate."
         );
         description.setTextSize(14);
         description.setTextColor(0xFF58677D);
@@ -101,35 +105,16 @@ public class ScreenAnalyzerActivity extends Activity {
         officialLevelsTitle.setPadding(0, dp(20), 0, dp(4));
         layout.addView(officialLevelsTitle);
 
-        TextView officialLevelsStatus = new TextView(this);
+        officialLevelsStatus = new TextView(this);
         officialLevelsStatus.setTextSize(13);
         officialLevelsStatus.setTextColor(0xFF58677D);
         layout.addView(officialLevelsStatus);
         updateOfficialLevelsStatus(officialLevelsStatus);
 
-        Button importOfficialLevelsButton = new Button(this);
+        importOfficialLevelsButton = new Button(this);
         importOfficialLevelsButton.setText("Import official levels from installed game");
         layout.addView(importOfficialLevelsButton);
-        importOfficialLevelsButton.setOnClickListener(v -> {
-            importOfficialLevelsButton.setEnabled(false);
-            importOfficialLevelsButton.setText("Importing official levels...");
-            new Thread(() -> {
-                OfficialLevelLibrary.ImportResult result =
-                        OfficialLevelLibrary.importFromInstalledGame(this);
-                runOnUiThread(() -> {
-                    importOfficialLevelsButton.setEnabled(true);
-                    importOfficialLevelsButton.setText("Import official levels from installed game");
-                    OfficialLevelLibrary.Summary importedSummary =
-                            result.success ? OfficialLevelLibrary.getSummary(this) : null;
-                    officialLevelsStatus.setText(importedSummary != null
-                            ? importedSummary.toDisplayString()
-                            : result.message);
-                    officialLevelsStatus.setTextColor(result.success
-                            ? 0xFF187447 : 0xFF9B3A32);
-                    if (result.success) refreshRhythmPreview();
-                });
-            }, "OfficialLevelImport").start();
-        });
+        importOfficialLevelsButton.setOnClickListener(v -> importOfficialLevels(false));
 
         addRhythmPreview(layout);
 
@@ -175,12 +160,26 @@ public class ScreenAnalyzerActivity extends Activity {
 
         int selectedId = profileId(selectedProfile);
         if (selectedId != -1) profileGroup.check(selectedId);
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                .putString(KEY_PROFILE, selectedProfile)
+                .apply();
         profileGroup.setOnCheckedChangeListener((group, checkedId) -> {
             selectedProfile = profileForId(checkedId);
             getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
                     .putString(KEY_PROFILE, selectedProfile)
                     .apply();
+            if (ScreenCaptureService.PROFILE_GEOMETRY_DASH.equals(selectedProfile)) {
+                startOverlayServiceIfAllowed();
+            }
         });
+
+        // Import the official library automatically on first use. A manual retry button
+        // remains available in case Android cannot read the installed Geometry Dash package.
+        if (!hasUsableStereoMadnessData()) {
+            importOfficialLevels(true);
+        } else {
+            startOverlayServiceIfAllowed();
+        }
     }
 
 
@@ -248,6 +247,7 @@ public class ScreenAnalyzerActivity extends Activity {
                         OverlayService.ACTION_GEOMETRY_DASH_LEVEL_CHANGED);
                 levelChanged.setPackage(getPackageName());
                 sendBroadcast(levelChanged);
+                startOverlayServiceIfAllowed();
             }
 
             @Override
@@ -388,14 +388,7 @@ public class ScreenAnalyzerActivity extends Activity {
             return;
         }
 
-        if (Settings.canDrawOverlays(this)) {
-            Intent overlayIntent = new Intent(this, OverlayService.class);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                startForegroundService(overlayIntent);
-            } else {
-                startService(overlayIntent);
-            }
-        }
+        startOverlayServiceIfAllowed();
 
         Intent serviceIntent = new Intent(this, ScreenCaptureService.class);
         serviceIntent.putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, resultCode);
@@ -422,6 +415,85 @@ public class ScreenAnalyzerActivity extends Activity {
             String lastStatus = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
                     .getString("last_status", "Not running");
             updateStatus(lastStatus);
+        }
+        if (hasUsableStereoMadnessData()) {
+            startOverlayServiceIfAllowed();
+        }
+    }
+
+    private boolean hasUsableStereoMadnessData() {
+        return OfficialLevelLibrary.getLevelEventSequence(this, 1).length() > 0
+                && OfficialLevelLibrary.getLevelXBounds(this, 1) != null;
+    }
+
+    private void importOfficialLevels(boolean automatic) {
+        if (officialImportInProgress) return;
+        officialImportInProgress = true;
+        if (importOfficialLevelsButton != null) {
+            importOfficialLevelsButton.setEnabled(false);
+            importOfficialLevelsButton.setText("Importing official levels...");
+        }
+        if (officialLevelsStatus != null) {
+            officialLevelsStatus.setText(automatic
+                    ? "First-time setup: importing official Geometry Dash levels..."
+                    : "Importing official Geometry Dash levels...");
+            officialLevelsStatus.setTextColor(0xFF58677D);
+        }
+
+        new Thread(() -> {
+            OfficialLevelLibrary.ImportResult result =
+                    OfficialLevelLibrary.importFromInstalledGame(getApplicationContext());
+            runOnUiThread(() -> {
+                officialImportInProgress = false;
+                if (isFinishing() || isDestroyed()) return;
+                if (importOfficialLevelsButton != null) {
+                    importOfficialLevelsButton.setEnabled(true);
+                    importOfficialLevelsButton.setText("Import official levels from installed game");
+                }
+
+                OfficialLevelLibrary.Summary summary =
+                        result.success ? OfficialLevelLibrary.getSummary(this) : null;
+                if (officialLevelsStatus != null) {
+                    officialLevelsStatus.setText(summary != null
+                            ? summary.toDisplayString() : result.message);
+                    officialLevelsStatus.setTextColor(result.success
+                            ? 0xFF187447 : 0xFF9B3A32);
+                }
+                if (result.success) {
+                    refreshRhythmPreview();
+                    if (Settings.canDrawOverlays(this)
+                            && ScreenCaptureService.PROFILE_GEOMETRY_DASH.equals(selectedProfile)) {
+                        startOverlayServiceIfAllowed();
+                        updateStatus("Official levels loaded. Floating rhythm bar is ready; " +
+                                "tap Start screen analysis to synchronize it with gameplay.");
+                    } else if (!Settings.canDrawOverlays(this)) {
+                        updateStatus("Official levels loaded. Enable Display over other apps " +
+                                "to show the floating rhythm bar.");
+                    }
+                } else {
+                    updateStatus("Official level import failed: " + result.message);
+                }
+            });
+        }, "OfficialLevelImport").start();
+    }
+
+    private void startOverlayServiceIfAllowed() {
+        if (!ScreenCaptureService.PROFILE_GEOMETRY_DASH.equals(selectedProfile)
+                || !Settings.canDrawOverlays(this)
+                || !hasUsableStereoMadnessData()) {
+            return;
+        }
+
+        Intent overlayIntent = new Intent(this, OverlayService.class);
+        overlayIntent.setAction(OverlayService.ACTION_SYNC_COMMANDS);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(overlayIntent);
+            } else {
+                startService(overlayIntent);
+            }
+        } catch (RuntimeException error) {
+            updateStatus("Could not start the floating rhythm bar: " + error.getMessage());
         }
     }
 
