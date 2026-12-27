@@ -195,7 +195,9 @@ public class ScreenAnalyzerActivity extends Activity {
         TextView explanation = new TextView(this);
         explanation.setText(
                 "Upcoming cues scroll from right to left toward the HIT line. " +
-                "This is a level-data preview; live gameplay synchronization is a later step."
+                "Before testing a classic level, pause the game, open the pause-menu settings, " +
+                "and enable Show Progress Bar and Show Percentage. Show Time is for platformer levels. " +
+                "The analyzer will try to read the visible progress bar; actual-device calibration is still required."
         );
         explanation.setTextSize(13);
         explanation.setTextColor(0xFF58677D);
