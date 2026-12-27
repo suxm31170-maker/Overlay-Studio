@@ -242,6 +242,12 @@ public class ScreenAnalyzerActivity extends Activity {
                         .putInt(KEY_RHYTHM_LEVEL_ID, levelId)
                         .apply();
                 refreshRhythmPreview();
+
+                // Keep an already-visible floating rhythm lane on the same official level.
+                Intent levelChanged = new Intent(
+                        OverlayService.ACTION_GEOMETRY_DASH_LEVEL_CHANGED);
+                levelChanged.setPackage(getPackageName());
+                sendBroadcast(levelChanged);
             }
 
             @Override
