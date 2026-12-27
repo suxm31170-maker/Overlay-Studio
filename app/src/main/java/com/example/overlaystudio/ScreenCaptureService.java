@@ -85,6 +85,8 @@ public class ScreenCaptureService extends Service {
     private long lastPercentageOcrAt;
     private volatile float latestNumericProgressPercent = -1f;
     private volatile long latestNumericProgressAt;
+    private final GeometryDashProgressStabilizer progressStabilizer =
+            new GeometryDashProgressStabilizer();
     private float latestBarProgressPercent = -1f;
     private float latestBarProgressConfidence;
     private boolean resourcesReleased = true;
@@ -427,8 +429,12 @@ public class ScreenCaptureService extends Service {
 
             long now = SystemClock.elapsedRealtime();
             if (percent >= 0 && percent <= 100) {
-                latestNumericProgressPercent = percent;
-                latestNumericProgressAt = now;
+                int stablePercent = progressStabilizer.observe(
+                        percent, now, PERCENTAGE_OCR_STALE_MS);
+                if (stablePercent >= 0) {
+                    latestNumericProgressPercent = stablePercent;
+                    latestNumericProgressAt = progressStabilizer.getLastAcceptedAt();
+                }
             }
             updateProgressEstimate(now);
             publishMetrics();
@@ -546,6 +552,7 @@ public class ScreenCaptureService extends Service {
             percentageTextRecognizer = null;
         }
         scrollTracker.reset();
+        progressStabilizer.reset();
 
         if (displayManager != null && displayListener != null) {
             try {
