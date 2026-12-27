@@ -49,6 +49,27 @@ public class OfficialLevelLibraryTest {
         }
     }
 
+
+    @Test
+    public void guideEventsAreSortedLeftToRightAndExcludeDecoration() throws Exception {
+        String raw = "kA1,0,kA2,0;"
+                + "1,36,2,300,3,15;"
+                + "1,5,2,60,3,0;"
+                + "1,8,2,120,3,15;"
+                + "1,999999,2,180,3,0;";
+        OfficialLevelLibrary.ParsedLevel parsed =
+                OfficialLevelLibrary.parseLevel(1, "Stereo Madness", raw);
+
+        java.util.List<OfficialLevelLibrary.LevelObject> events =
+                OfficialLevelLibrary.getGuideEventsInOrder(parsed);
+
+        assertEquals(2, events.size());
+        assertEquals(8, events.get(0).id);
+        assertEquals(120.0f, events.get(0).x, 0.001f);
+        assertEquals(36, events.get(1).id);
+        assertEquals(300.0f, events.get(1).x, 0.001f);
+    }
+
     private String makeOfficialEncoding(String raw) throws Exception {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (GZIPOutputStream gzip = new GZIPOutputStream(bytes)) {
