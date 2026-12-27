@@ -35,7 +35,7 @@ public class GeometryDashPercentageReaderTest {
     public void ignoresOverlayHudStatusButKeepsGamePercentage() {
         assertEquals(-1, GeometryDashPercentageReader.parsePercent("HUD 48% text"));
         assertEquals(47, GeometryDashPercentageReader.parsePercent(
-                "47%\\nHUD 48% text"));
+                "47%\nHUD 48% text"));
     }
 
     @Test
