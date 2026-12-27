@@ -17,11 +17,15 @@ public final class GeometryDashPercentageReader {
     public static int parsePercent(String recognizedText) {
         if (recognizedText == null || recognizedText.isEmpty()) return -1;
 
-        // Ignore the app's own overlay status if it appears in the capture.
-        // Game percentage is an integer; the overlay status is marked "HUD".
+        // Ignore the app's own overlay labels if they appear in the capture.
+        // The floating rhythm bar can show an estimated percentage near the game HUD.
         String[] lines = recognizedText.split("\\R");
         for (String line : lines) {
-            if (line.toUpperCase(java.util.Locale.ROOT).contains("HUD")) continue;
+            String upper = line.toUpperCase(java.util.Locale.ROOT);
+            if (upper.contains("HUD") || upper.contains("LIVE")
+                    || upper.contains("ESTIMATED") || upper.contains("OVERLAY")) {
+                continue;
+            }
             Matcher matcher = PERCENT_TOKEN.matcher(line);
             while (matcher.find()) {
                 try {
