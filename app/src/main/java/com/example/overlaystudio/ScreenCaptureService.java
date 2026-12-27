@@ -369,6 +369,7 @@ public class ScreenCaptureService extends Service {
                 .putString("last_status", status)
                 .putBoolean("geometry_dash_progress_detected", latestProgressPercent >= 0f)
                 .putFloat("geometry_dash_progress_percent", latestProgressPercent)
+                .putLong("geometry_dash_progress_updated_at", SystemClock.elapsedRealtime())
                 .apply();
 
         NotificationManager manager = getSystemService(NotificationManager.class);
@@ -383,6 +384,9 @@ public class ScreenCaptureService extends Service {
     private void stopCapture(boolean stopProjection) {
         if (resourcesReleased) return;
         resourcesReleased = true;
+        latestProgressPercent = -1f;
+        latestProgressSummary = "HUD progress: capture stopped";
+        scrollTracker.reset();
 
         if (displayManager != null && displayListener != null) {
             try {
