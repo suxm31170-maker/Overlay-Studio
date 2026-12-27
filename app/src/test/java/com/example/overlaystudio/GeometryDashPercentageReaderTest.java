@@ -39,6 +39,14 @@ public class GeometryDashPercentageReaderTest {
     }
 
     @Test
+    public void ignoresFloatingRhythmBarEstimate() {
+        assertEquals(-1, GeometryDashPercentageReader.parsePercent(
+                "LIVE • estimated 48% • X 1234"));
+        assertEquals(47, GeometryDashPercentageReader.parsePercent(
+                "47%\nLIVE • estimated 48% • X 1234"));
+    }
+
+    @Test
     public void handlesNullAndEmptyInput() {
         assertEquals(-1, GeometryDashPercentageReader.parsePercent(null));
         assertEquals(-1, GeometryDashPercentageReader.parsePercent(""));
