@@ -132,13 +132,7 @@ public final class OfficialLevelLibrary {
         Context appContext = context.getApplicationContext();
         try {
             ApplicationInfo appInfo = getGameApplicationInfo(appContext);
-            File apk = new File(appInfo.sourceDir);
-            if (!apk.isFile() || !apk.canRead()) {
-                return new ImportResult(false, 0, 0,
-                        "Android did not allow access to the installed game package.");
-            }
-
-            byte[] plistBytes = readLevelDataFromApk(apk);
+            byte[] plistBytes = readLevelDataFromApks(getInstalledPackageApkFiles(appInfo));
             if (plistBytes == null) {
                 return new ImportResult(false, 0, 0,
                         "LevelData.plist was not found inside this Geometry Dash package.");
@@ -165,6 +159,38 @@ public final class OfficialLevelLibrary {
                 throw notFound;
             }
         }
+    }
+
+    private static File[] getInstalledPackageApkFiles(ApplicationInfo appInfo) {
+        List<File> apks = new ArrayList<>();
+        if (appInfo.sourceDir != null && !appInfo.sourceDir.trim().isEmpty()) {
+            apks.add(new File(appInfo.sourceDir));
+        }
+        if (appInfo.splitSourceDirs != null) {
+            for (String splitPath : appInfo.splitSourceDirs) {
+                if (splitPath != null && !splitPath.trim().isEmpty()) {
+                    apks.add(new File(splitPath));
+                }
+            }
+        }
+        return apks.toArray(new File[0]);
+    }
+
+    static byte[] readLevelDataFromApks(File[] apks) throws IOException {
+        boolean readableApkFound = false;
+        if (apks != null) {
+            for (File apk : apks) {
+                if (apk == null || !apk.isFile() || !apk.canRead()) continue;
+                readableApkFound = true;
+                byte[] data = readLevelDataFromApk(apk);
+                if (data != null) return data;
+            }
+        }
+        if (!readableApkFound) {
+            throw new IOException(
+                    "Android did not allow access to the installed game package.");
+        }
+        return null;
     }
 
     private static byte[] readLevelDataFromApk(File apk) throws IOException {
