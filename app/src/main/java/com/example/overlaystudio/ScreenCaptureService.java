@@ -68,6 +68,8 @@ public class ScreenCaptureService extends Service {
     private String latestObstacleSummary = "Geometry Dash: waiting for scan";
     private final GeometryDashScrollTracker scrollTracker = new GeometryDashScrollTracker();
     private String latestScrollSummary = "scroll tracking: waiting for frames";
+    private float latestProgressPercent = -1f;
+    private String latestProgressSummary = "HUD progress: waiting for scan";
     private boolean resourcesReleased = true;
 
     @Override
@@ -266,6 +268,17 @@ public class ScreenCaptureService extends Service {
                 latestScrollSummary = scroll.reliable
                         ? String.format(Locale.getDefault(), "screen scroll %+d px", scrollTracker.getAccumulatedShiftPixels())
                         : "screen scroll: calibrating";
+                GeometryDashProgressBarDetector.Result hudProgress =
+                        GeometryDashProgressBarDetector.detect(pixels, sampleWidth, sampleHeight);
+                if (hudProgress.found) {
+                    latestProgressPercent = hudProgress.progressPercent;
+                    latestProgressSummary = String.format(Locale.getDefault(),
+                            "HUD progress %.1f%% (confidence %.0f%%)",
+                            latestProgressPercent, hudProgress.confidence * 100f);
+                } else {
+                    latestProgressPercent = -1f;
+                    latestProgressSummary = "HUD progress: not detected";
+                }
                 GeometryDashObstacleDetector.Result obstacleResult =
                         GeometryDashObstacleDetector.detect(pixels, sampleWidth, sampleHeight);
                 latestObstacleSummary =
@@ -344,7 +357,8 @@ public class ScreenCaptureService extends Service {
                 latestMetrics.averageLuminance,
                 latestMetrics.contrast);
         if (PROFILE_GEOMETRY_DASH.equals(profile)) {
-            status = status + " • " + latestObstacleSummary + " • " + latestScrollSummary;
+            status = status + " • " + latestObstacleSummary + " • " + latestScrollSummary
+                    + " • " + latestProgressSummary;
         }
         publishStatus(status);
     }
@@ -353,6 +367,8 @@ public class ScreenCaptureService extends Service {
         getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE).edit()
                 .putBoolean("active", projection != null && !resourcesReleased)
                 .putString("last_status", status)
+                .putBoolean("geometry_dash_progress_detected", latestProgressPercent >= 0f)
+                .putFloat("geometry_dash_progress_percent", latestProgressPercent)
                 .apply();
 
         NotificationManager manager = getSystemService(NotificationManager.class);
