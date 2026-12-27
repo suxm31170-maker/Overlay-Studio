@@ -8,12 +8,18 @@ import android.os.Bundle;
 import android.provider.Settings;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.ArrayAdapter;
+import android.widget.SeekBar;
+import android.widget.Spinner;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.LinearLayout;
 import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 public class ScreenAnalyzerActivity extends Activity {
     private static final int REQUEST_SCREEN_CAPTURE = 4102;
@@ -24,6 +30,14 @@ public class ScreenAnalyzerActivity extends Activity {
     private String selectedProfile = ScreenCaptureService.PROFILE_GEOMETRY_DASH;
     private TextView statusText;
     private RadioGroup profileGroup;
+    private Spinner rhythmLevelSpinner;
+    private SeekBar rhythmProgressSeekBar;
+    private GeometryDashRhythmBarView rhythmBarView;
+    private TextView rhythmProgressText;
+    private float rhythmMinimumProgressX;
+    private float rhythmMaximumProgressX;
+    private static final int RHYTHM_SEEK_MAX = 1000;
+    private static final float RHYTHM_WORLD_UNITS_PER_WIDTH = 360f;
 
     private int dp(float value) {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
@@ -111,9 +125,12 @@ public class ScreenAnalyzerActivity extends Activity {
                             : result.message);
                     officialLevelsStatus.setTextColor(result.success
                             ? 0xFF187447 : 0xFF9B3A32);
+                    if (result.success) refreshRhythmPreview();
                 });
             }, "OfficialLevelImport").start();
         });
+
+        addRhythmPreview(layout);
 
         Button startButton = new Button(this);
         startButton.setText("Start screen analysis");
@@ -163,6 +180,137 @@ public class ScreenAnalyzerActivity extends Activity {
                     .putString(KEY_PROFILE, selectedProfile)
                     .apply();
         });
+    }
+
+
+    private void addRhythmPreview(LinearLayout layout) {
+        TextView sectionTitle = new TextView(this);
+        sectionTitle.setText("GEOMETRY DASH RHYTHM BAR");
+        sectionTitle.setTextSize(12);
+        sectionTitle.setTextColor(0xFF58677D);
+        sectionTitle.setTypeface(null, android.graphics.Typeface.BOLD);
+        sectionTitle.setPadding(0, dp(20), 0, dp(4));
+        layout.addView(sectionTitle);
+
+        TextView explanation = new TextView(this);
+        explanation.setText(
+                "Upcoming cues scroll from right to left toward the HIT line. " +
+                "This is a level-data preview; live gameplay synchronization is a later step."
+        );
+        explanation.setTextSize(13);
+        explanation.setTextColor(0xFF58677D);
+        explanation.setPadding(0, 0, 0, dp(8));
+        layout.addView(explanation);
+
+        rhythmLevelSpinner = new Spinner(this);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(
+                this, android.R.layout.simple_spinner_item,
+                OfficialLevelLibrary.getClassicLevelNames());
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        rhythmLevelSpinner.setAdapter(adapter);
+        layout.addView(rhythmLevelSpinner, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+
+        rhythmBarView = new GeometryDashRhythmBarView(this);
+        rhythmBarView.setWorldUnitsPerWidth(RHYTHM_WORLD_UNITS_PER_WIDTH);
+        LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(112));
+        barParams.topMargin = dp(6);
+        layout.addView(rhythmBarView, barParams);
+
+        rhythmProgressText = new TextView(this);
+        rhythmProgressText.setText("Import the official levels to populate this track.");
+        rhythmProgressText.setTextSize(12);
+        rhythmProgressText.setTextColor(0xFF58677D);
+        rhythmProgressText.setPadding(0, dp(6), 0, 0);
+        layout.addView(rhythmProgressText);
+
+        rhythmProgressSeekBar = new SeekBar(this);
+        rhythmProgressSeekBar.setMax(RHYTHM_SEEK_MAX);
+        layout.addView(rhythmProgressSeekBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+
+        rhythmLevelSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(android.widget.AdapterView<?> parent,
+                                       android.view.View view, int position, long id) {
+                refreshRhythmPreview();
+            }
+
+            @Override
+            public void onNothingSelected(android.widget.AdapterView<?> parent) { }
+        });
+
+        rhythmProgressSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                updateRhythmProgress(progress);
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar seekBar) { }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar seekBar) { }
+        });
+
+        refreshRhythmPreview();
+    }
+
+    private void refreshRhythmPreview() {
+        if (rhythmBarView == null || rhythmLevelSpinner == null) return;
+
+        int levelId = rhythmLevelSpinner.getSelectedItemPosition() + 1;
+        JSONArray events = OfficialLevelLibrary.getLevelEventSequence(this, levelId);
+        rhythmBarView.setEvents(events);
+
+        if (events.length() == 0) {
+            rhythmBarView.setEmptyMessage(OfficialLevelLibrary.getSummary(this) == null
+                    ? "Import official levels to preview the rhythm bar."
+                    : "No guide cues were found for this level.");
+            rhythmMinimumProgressX = 0f;
+            rhythmMaximumProgressX = 1f;
+            rhythmProgressSeekBar.setProgress(0);
+            rhythmProgressSeekBar.setEnabled(false);
+            rhythmProgressText.setText("No track data for "
+                    + OfficialLevelLibrary.getClassicLevelName(levelId) + ".");
+            return;
+        }
+
+        float firstX = Float.MAX_VALUE;
+        float lastX = -Float.MAX_VALUE;
+        for (int i = 0; i < events.length(); i++) {
+            JSONObject event = events.optJSONObject(i);
+            if (event == null) continue;
+            double x = event.optDouble("x", Double.NaN);
+            if (!Double.isFinite(x)) continue;
+            firstX = Math.min(firstX, (float) x);
+            lastX = Math.max(lastX, (float) x);
+        }
+
+        if (firstX == Float.MAX_VALUE || lastX == -Float.MAX_VALUE) {
+            rhythmBarView.setEmptyMessage("The imported cue positions are not readable.");
+            rhythmProgressSeekBar.setEnabled(false);
+            rhythmProgressText.setText("Could not read cue positions.");
+            return;
+        }
+
+        rhythmMinimumProgressX = Math.max(0f, firstX - RHYTHM_WORLD_UNITS_PER_WIDTH);
+        rhythmMaximumProgressX = Math.max(lastX, rhythmMinimumProgressX + 1f);
+        rhythmProgressSeekBar.setEnabled(true);
+        rhythmProgressSeekBar.setProgress(0);
+        updateRhythmProgress(0);
+    }
+
+    private void updateRhythmProgress(int seekProgress) {
+        if (rhythmBarView == null || rhythmProgressText == null) return;
+        float progressX = GeometryDashRhythmTrack.progressAt(
+                seekProgress, RHYTHM_SEEK_MAX,
+                rhythmMinimumProgressX, rhythmMaximumProgressX);
+        rhythmBarView.setProgressX(progressX);
+        rhythmProgressText.setText(String.format(
+                java.util.Locale.getDefault(), "Track position: X = %.0f",
+                progressX));
     }
 
     private void updateOfficialLevelsStatus(TextView target) {
