@@ -69,7 +69,11 @@ public final class CommandScriptEngine {
     public static Session create(final String code, final Host host) throws Exception {
         return runWithContext(cx -> {
             ScriptableObject scope = cx.initSafeStandardObjects();
-            ScriptableObject.defineClass(scope, OverlayApi.class);
+            try {
+                ScriptableObject.defineClass(scope, OverlayApi.class);
+            } catch (ReflectiveOperationException error) {
+                throw new IllegalStateException("Could not initialize the command API.", error);
+            }
 
             Object apiObject = cx.newObject(scope, "OverlayApi");
             OverlayApi api = (OverlayApi) apiObject;
