@@ -1,0 +1,46 @@
+package com.example.overlaystudio;
+
+import org.junit.Test;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
+public class GeometryDashRhythmTrackTest {
+    @Test
+    public void cueMovesTowardHitLineAsProgressAdvances() {
+        float early = GeometryDashRhythmTrack.cueScreenX(
+                500f, 100f, 400f, 0.28f, 360f);
+        float later = GeometryDashRhythmTrack.cueScreenX(
+                500f, 300f, 400f, 0.28f, 360f);
+        float atHit = GeometryDashRhythmTrack.cueScreenX(
+                500f, 500f, 400f, 0.28f, 360f);
+
+        assertTrue(early > later);
+        assertTrue(later > atHit);
+        assertEquals(112f, atHit, 0.001f);
+    }
+
+    @Test
+    public void seekBarMapsAcrossLevelPositionRange() {
+        assertEquals(100f, GeometryDashRhythmTrack.progressAt(
+                0, 1000, 100f, 1100f), 0.001f);
+        assertEquals(600f, GeometryDashRhythmTrack.progressAt(
+                500, 1000, 100f, 1100f), 0.001f);
+        assertEquals(1100f, GeometryDashRhythmTrack.progressAt(
+                1000, 1000, 100f, 1100f), 0.001f);
+    }
+
+    @Test
+    public void seekBarInputIsClamped() {
+        assertEquals(100f, GeometryDashRhythmTrack.progressAt(
+                -50, 1000, 100f, 1100f), 0.001f);
+        assertEquals(1100f, GeometryDashRhythmTrack.progressAt(
+                1500, 1000, 100f, 1100f), 0.001f);
+    }
+
+    @Test
+    public void invalidWidthReturnsNaNForCueMapping() {
+        assertTrue(Float.isNaN(GeometryDashRhythmTrack.cueScreenX(
+                50f, 10f, 0f, 0.28f, 360f)));
+    }
+}
