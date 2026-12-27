@@ -64,17 +64,17 @@ public class ScreenCaptureService extends Service {
     private boolean resourcesReleased = true;
 
     @Override
-    public void onStartCommand(Intent intent, int flags, int startId) {
+    public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
             stopCapture(true);
             stopSelf();
-            return;
+            return START_NOT_STICKY;
         }
 
-        if (projection != null) return;
+        if (projection != null) return START_NOT_STICKY;
         if (intent == null) {
             stopSelf();
-            return;
+            return START_NOT_STICKY;
         }
 
         int resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0);
@@ -86,7 +86,7 @@ public class ScreenCaptureService extends Service {
             Toast.makeText(this, "Screen capture permission data is missing.",
                     Toast.LENGTH_LONG).show();
             stopSelf();
-            return;
+            return START_NOT_STICKY;
         }
 
         createNotificationChannel();
@@ -141,6 +141,7 @@ public class ScreenCaptureService extends Service {
             stopCapture(true);
             stopSelf();
         }
+        return START_NOT_STICKY;
     }
 
     private Intent getResultData(Intent intent) {
