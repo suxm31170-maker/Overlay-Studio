@@ -66,6 +66,8 @@ public class ScreenCaptureService extends Service {
     private int framesPerSecond;
     private ScreenFrameAnalyzer.Metrics latestMetrics;
     private String latestObstacleSummary = "Geometry Dash: waiting for scan";
+    private final GeometryDashScrollTracker scrollTracker = new GeometryDashScrollTracker();
+    private String latestScrollSummary = "scroll tracking: waiting for frames";
     private boolean resourcesReleased = true;
 
     @Override
@@ -259,6 +261,11 @@ public class ScreenCaptureService extends Service {
             int[] pixels = copySample(image, sampleWidth, sampleHeight);
             latestMetrics = ScreenFrameAnalyzer.analyze(pixels, sampleWidth, sampleHeight);
             if (PROFILE_GEOMETRY_DASH.equals(profile)) {
+                GeometryDashScrollTracker.Result scroll =
+                        scrollTracker.observe(pixels, sampleWidth, sampleHeight);
+                latestScrollSummary = scroll.reliable
+                        ? String.format(Locale.getDefault(), "screen scroll %+d px", scrollTracker.getAccumulatedShiftPixels())
+                        : "screen scroll: calibrating";
                 GeometryDashObstacleDetector.Result obstacleResult =
                         GeometryDashObstacleDetector.detect(pixels, sampleWidth, sampleHeight);
                 latestObstacleSummary =
@@ -337,7 +344,7 @@ public class ScreenCaptureService extends Service {
                 latestMetrics.averageLuminance,
                 latestMetrics.contrast);
         if (PROFILE_GEOMETRY_DASH.equals(profile)) {
-            status = status + " • " + latestObstacleSummary;
+            status = status + " • " + latestObstacleSummary + " • " + latestScrollSummary;
         }
         publishStatus(status);
     }
