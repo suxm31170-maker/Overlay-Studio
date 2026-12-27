@@ -247,6 +247,7 @@ public final class OfficialLevelLibrary {
                 levelJson.put("name", level.name);
                 JSONArray objectsJson = new JSONArray();
                 JSONArray eventSequence = new JSONArray();
+                List<LevelObject> guideEvents = getGuideEventsInOrder(level);
                 int levelHazards = 0;
                 int levelOrbs = 0;
                 int levelPads = 0;
@@ -281,16 +282,17 @@ public final class OfficialLevelLibrary {
                         levelPortals++;
                     }
 
-                    if (object.classification.guideRelevant) {
-                        JSONObject event = new JSONObject();
-                        event.put("id", object.id);
-                        event.put("x", object.x);
-                        event.put("y", object.y);
-                        event.put("category", category);
-                        event.put("label", object.classification.label);
-                        event.put("action", object.classification.guideAction);
-                        eventSequence.put(event);
-                    }
+                }
+
+                for (LevelObject object : guideEvents) {
+                    JSONObject event = new JSONObject();
+                    event.put("id", object.id);
+                    event.put("x", object.x);
+                    event.put("y", object.y);
+                    event.put("category", object.classification.category);
+                    event.put("label", object.classification.label);
+                    event.put("action", object.classification.guideAction);
+                    eventSequence.put(event);
                 }
 
                 levelJson.put("objects", objectsJson);
@@ -326,6 +328,20 @@ public final class OfficialLevelLibrary {
             return new ImportResult(false, 0, 0,
                     "Could not decode official levels: " + safeMessage(error));
         }
+    }
+
+
+    static List<LevelObject> getGuideEventsInOrder(ParsedLevel level) {
+        List<LevelObject> events = new ArrayList<>();
+        if (level == null || level.objects == null) return events;
+
+        for (LevelObject object : level.objects) {
+            if (object != null && object.classification.guideRelevant) {
+                events.add(object);
+            }
+        }
+        Collections.sort(events, Comparator.comparingDouble(object -> object.x));
+        return events;
     }
 
     static String decodeOfficialLevelString(String truncatedBase64) throws IOException {
