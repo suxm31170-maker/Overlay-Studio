@@ -38,6 +38,7 @@ public class ScreenAnalyzerActivity extends Activity {
     private float rhythmMaximumProgressX;
     private static final int RHYTHM_SEEK_MAX = 1000;
     private static final float RHYTHM_WORLD_UNITS_PER_WIDTH = 360f;
+    private static final String KEY_RHYTHM_LEVEL_ID = "geometry_dash_selected_level_id";
 
     private int dp(float value) {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
@@ -236,6 +237,10 @@ public class ScreenAnalyzerActivity extends Activity {
             @Override
             public void onItemSelected(android.widget.AdapterView<?> parent,
                                        android.view.View view, int position, long id) {
+                int levelId = position + 1;
+                getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                        .putInt(KEY_RHYTHM_LEVEL_ID, levelId)
+                        .apply();
                 refreshRhythmPreview();
             }
 
@@ -297,8 +302,15 @@ public class ScreenAnalyzerActivity extends Activity {
             return;
         }
 
-        rhythmMinimumProgressX = Math.max(0f, firstX - RHYTHM_WORLD_UNITS_PER_WIDTH);
-        rhythmMaximumProgressX = Math.max(lastX, rhythmMinimumProgressX + 1f);
+        float[] levelBounds = OfficialLevelLibrary.getLevelXBounds(this, levelId);
+        if (levelBounds != null) {
+            rhythmMinimumProgressX = Math.min(0f, levelBounds[0]);
+            rhythmMaximumProgressX = Math.max(lastX, levelBounds[1]);
+        } else {
+            rhythmMinimumProgressX = Math.max(0f, firstX - RHYTHM_WORLD_UNITS_PER_WIDTH);
+            rhythmMaximumProgressX = lastX;
+        }
+        rhythmMaximumProgressX = Math.max(rhythmMaximumProgressX, rhythmMinimumProgressX + 1f);
         rhythmProgressSeekBar.setEnabled(true);
         rhythmProgressSeekBar.setProgress(0);
         updateRhythmProgress(0);
