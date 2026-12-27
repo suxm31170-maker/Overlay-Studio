@@ -17,13 +17,19 @@ public final class GeometryDashPercentageReader {
     public static int parsePercent(String recognizedText) {
         if (recognizedText == null || recognizedText.isEmpty()) return -1;
 
-        Matcher matcher = PERCENT_TOKEN.matcher(recognizedText);
-        while (matcher.find()) {
-            try {
-                int value = Integer.parseInt(matcher.group(1));
-                if (value >= 0 && value <= 100) return value;
-            } catch (NumberFormatException ignored) {
-                // Continue looking for a valid token in the OCR output.
+        // Ignore the app's own overlay status if it appears in the capture.
+        // Game percentage is an integer; the overlay status is marked "HUD".
+        String[] lines = recognizedText.split("\\R");
+        for (String line : lines) {
+            if (line.toUpperCase(java.util.Locale.ROOT).contains("HUD")) continue;
+            Matcher matcher = PERCENT_TOKEN.matcher(line);
+            while (matcher.find()) {
+                try {
+                    int value = Integer.parseInt(matcher.group(1));
+                    if (value >= 0 && value <= 100) return value;
+                } catch (NumberFormatException ignored) {
+                    // Continue looking for a valid token in the OCR output.
+                }
             }
         }
         return -1;
