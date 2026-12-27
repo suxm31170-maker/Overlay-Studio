@@ -23,5 +23,7 @@ android {
 dependencies {
     implementation("org.mozilla:rhino:1.7.15")
     implementation("com.googlecode.plist:dd-plist:1.30")
+    // Bundled local OCR model: works offline without a first-run model download.
+    implementation("com.google.mlkit:text-recognition:16.0.1")
     testImplementation("junit:junit:4.13.2")
 }
