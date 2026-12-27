@@ -4,6 +4,7 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.Service;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.graphics.Color;
@@ -22,6 +23,7 @@ import android.view.WindowManager;
 import android.view.WindowManager.LayoutParams;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -47,6 +49,7 @@ public class OverlayService extends Service {
     private View floatingView;
     private LayoutParams params;
     private LinearLayout toolsPanel;
+    private BoundedScrollView toolsScrollView;
     private LinearLayout customButtonsPanel;
     private LinearLayout toolboxCard;
     private TextView timerText;
@@ -66,6 +69,25 @@ public class OverlayService extends Service {
 
     private final LinkedHashMap<String, CommandRuntime> commandRuntimes =
             new LinkedHashMap<>();
+
+    private static final class BoundedScrollView extends ScrollView {
+        private final int maximumHeight;
+
+        BoundedScrollView(Context context, int maximumHeight) {
+            super(context);
+            this.maximumHeight = maximumHeight;
+            setFillViewport(false);
+            setVerticalScrollBarEnabled(true);
+            setClipToPadding(true);
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int cappedHeight = MeasureSpec.makeMeasureSpec(
+                    maximumHeight, MeasureSpec.AT_MOST);
+            super.onMeasure(widthMeasureSpec, cappedHeight);
+        }
+    }
 
     private static final class CustomButton {
         final String label;
@@ -270,7 +292,14 @@ public class OverlayService extends Service {
         customButtonsPanel = new LinearLayout(this);
         customButtonsPanel.setOrientation(LinearLayout.VERTICAL);
         toolsPanel.addView(customButtonsPanel);
-        card.addView(toolsPanel);
+
+        int maximumToolsHeight = Math.max(
+                dp(180), (int) (getResources().getDisplayMetrics().heightPixels * 0.55f));
+        toolsScrollView = new BoundedScrollView(this, maximumToolsHeight);
+        toolsScrollView.addView(toolsPanel, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        card.addView(toolsScrollView);
 
         closeButton = makeButton("Close toolbox");
         closeButton.setTextColor(Color.WHITE);
@@ -282,12 +311,12 @@ public class OverlayService extends Service {
         card.addView(closeButton, closeParams);
         closeButton.setOnClickListener(v -> stopSelf());
 
-        toolsPanel.setVisibility(expanded ? View.VISIBLE : View.GONE);
+        toolsScrollView.setVisibility(expanded ? View.VISIBLE : View.GONE);
         closeButton.setVisibility(expanded ? View.VISIBLE : View.GONE);
 
         collapseButton.setOnClickListener(v -> {
             expanded = !expanded;
-            toolsPanel.setVisibility(expanded ? View.VISIBLE : View.GONE);
+            toolsScrollView.setVisibility(expanded ? View.VISIBLE : View.GONE);
             closeButton.setVisibility(expanded ? View.VISIBLE : View.GONE);
             collapseButton.setText(expanded ? "−" : "+");
             collapseButton.setContentDescription(
@@ -627,6 +656,7 @@ public class OverlayService extends Service {
 
         toolboxCard = null;
         customButtonsPanel = null;
+        toolsScrollView = null;
         scriptStatusText = null;
         stopForeground(true);
         super.onDestroy();

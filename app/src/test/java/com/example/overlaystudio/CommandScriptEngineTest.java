@@ -215,4 +215,49 @@ public class CommandScriptEngineTest {
         assertTrue(host.messages.isEmpty());
     }
 
+    @Test
+    public void failedEnableDisablesCallbacksAlreadyCreatedByThatCommand() throws Exception {
+        RecordingHost host = new RecordingHost();
+        CommandScriptEngine.Session session = CommandScriptEngine.create(
+                "function onEnable() {" +
+                " overlay.addButton('Do thing', function() { overlay.toast('ran'); });" +
+                " throw new Error('activation failed');" +
+                "}",
+                host);
+
+        try {
+            session.enable();
+            fail("An enable hook that throws should fail.");
+        } catch (Exception expected) {
+            assertTrue(expected.getMessage().contains("activation failed"));
+        }
+
+        assertEquals(1, host.buttons.size());
+        host.buttons.get(0).run();
+        assertTrue(host.messages.isEmpty());
+    }
+
+    @Test
+    public void failedDisableStillDeactivatesOldButtonCallbacks() throws Exception {
+        RecordingHost host = new RecordingHost();
+        CommandScriptEngine.Session session = CommandScriptEngine.create(
+                "function onEnable() {" +
+                " overlay.addButton('Do thing', function() { overlay.toast('ran'); });" +
+                "}" +
+                "function onDisable() { throw new Error('cleanup failed'); }",
+                host);
+
+        session.enable();
+        Runnable oldButton = host.buttons.get(0);
+        try {
+            session.disable();
+            fail("A throwing disable hook should report its error.");
+        } catch (Exception expected) {
+            assertTrue(expected.getMessage().contains("cleanup failed"));
+        }
+
+        oldButton.run();
+        assertTrue(host.messages.isEmpty());
+    }
+
 }
