@@ -78,6 +78,42 @@ public class ScreenAnalyzerActivity extends Activity {
         addProfile(profileGroup, "General screen analysis", ScreenCaptureService.PROFILE_GENERAL);
         layout.addView(profileGroup);
 
+        TextView officialLevelsTitle = new TextView(this);
+        officialLevelsTitle.setText("GEOMETRY DASH OFFICIAL LEVELS");
+        officialLevelsTitle.setTextSize(12);
+        officialLevelsTitle.setTextColor(0xFF58677D);
+        officialLevelsTitle.setTypeface(null, android.graphics.Typeface.BOLD);
+        officialLevelsTitle.setPadding(0, dp(20), 0, dp(4));
+        layout.addView(officialLevelsTitle);
+
+        TextView officialLevelsStatus = new TextView(this);
+        officialLevelsStatus.setTextSize(13);
+        officialLevelsStatus.setTextColor(0xFF58677D);
+        layout.addView(officialLevelsStatus);
+        updateOfficialLevelsStatus(officialLevelsStatus);
+
+        Button importOfficialLevelsButton = new Button(this);
+        importOfficialLevelsButton.setText("Import official levels from installed game");
+        layout.addView(importOfficialLevelsButton);
+        importOfficialLevelsButton.setOnClickListener(v -> {
+            importOfficialLevelsButton.setEnabled(false);
+            importOfficialLevelsButton.setText("Importing official levels...");
+            new Thread(() -> {
+                OfficialLevelLibrary.ImportResult result =
+                        OfficialLevelLibrary.importFromInstalledGame(this);
+                runOnUiThread(() -> {
+                    importOfficialLevelsButton.setEnabled(true);
+                    importOfficialLevelsButton.setText("Import official levels from installed game");
+                    officialLevelsStatus.setText(result.success
+                            ? result.message + " " + result.levelsImported + " levels, "
+                                    + result.totalObjects + " objects."
+                            : result.message);
+                    officialLevelsStatus.setTextColor(result.success
+                            ? 0xFF187447 : 0xFF9B3A32);
+                });
+            }, "OfficialLevelImport").start();
+        });
+
         Button startButton = new Button(this);
         startButton.setText("Start screen analysis");
         LinearLayout.LayoutParams startParams = new LinearLayout.LayoutParams(
@@ -126,6 +162,13 @@ public class ScreenAnalyzerActivity extends Activity {
                     .putString(KEY_PROFILE, selectedProfile)
                     .apply();
         });
+    }
+
+    private void updateOfficialLevelsStatus(TextView target) {
+        OfficialLevelLibrary.Summary summary = OfficialLevelLibrary.getSummary(this);
+        target.setText(summary == null
+                ? "Not imported yet. Overlay Studio will try to read the installed game package."
+                : summary.toDisplayString());
     }
 
     private void addProfile(RadioGroup group, String title, String profile) {

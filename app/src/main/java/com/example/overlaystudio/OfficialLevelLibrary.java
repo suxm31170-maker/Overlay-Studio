@@ -1,0 +1,354 @@
+package com.example.overlaystudio;
+
+import android.content.Context;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+
+import com.dd.plist.NSDictionary;
+import com.dd.plist.NSObject;
+import com.dd.plist.PropertyListParser;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
+import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+public final class OfficialLevelLibrary {
+    private OfficialLevelLibrary() { }
+
+    public static final String GAME_PACKAGE = "com.robtopx.geometryjump";
+    private static final String CACHE_NAME = "official_level_data.json.gz";
+    private static final String OFFICIAL_PREFIX = "H4sIAAAAAAAAA";
+    private static final int MAX_PLIST_BYTES = 80 * 1024 * 1024;
+    private static final int MAX_DECOMPRESSED_LEVEL_BYTES = 64 * 1024 * 1024;
+
+    private static final String[] LEVEL_NAMES = {
+            "Stereo Madness", "Back on Track", "Polargeist", "Dry Out",
+            "Base After Base", "Can't Let Go", "Jumper", "Time Machine",
+            "Cycles", "xStep", "Clutterfunk", "Theory of Everything",
+            "Electroman Adventures", "Clubstep", "Electrodynamix",
+            "Hexagon Force", "Blast Processing", "Theory of Everything 2",
+            "Geometrical Dominator", "Deadlocked", "Fingerdash", "Dash"
+    };
+
+    public static final class ImportResult {
+        public final boolean success;
+        public final int levelsImported;
+        public final int totalObjects;
+        public final String message;
+
+        ImportResult(boolean success, int levelsImported, int totalObjects, String message) {
+            this.success = success;
+            this.levelsImported = levelsImported;
+            this.totalObjects = totalObjects;
+            this.message = message;
+        }
+    }
+
+    public static final class Summary {
+        public final int levelsImported;
+        public final int totalObjects;
+
+        Summary(int levelsImported, int totalObjects) {
+            this.levelsImported = levelsImported;
+            this.totalObjects = totalObjects;
+        }
+
+        public String toDisplayString() {
+            return levelsImported + "/22 classic levels imported • "
+                    + totalObjects + " objects indexed";
+        }
+    }
+
+    public static final class LevelObject {
+        public final int id;
+        public final float x;
+        public final float y;
+
+        LevelObject(int id, float x, float y) {
+            this.id = id;
+            this.x = x;
+            this.y = y;
+        }
+    }
+
+    public static final class ParsedLevel {
+        public final int id;
+        public final String name;
+        public final List<LevelObject> objects;
+
+        ParsedLevel(int id, String name, List<LevelObject> objects) {
+            this.id = id;
+            this.name = name;
+            this.objects = objects;
+        }
+    }
+
+    public static ImportResult importFromInstalledGame(Context context) {
+        Context appContext = context.getApplicationContext();
+        try {
+            ApplicationInfo appInfo = getGameApplicationInfo(appContext);
+            File apk = new File(appInfo.sourceDir);
+            if (!apk.isFile() || !apk.canRead()) {
+                return new ImportResult(false, 0, 0,
+                        "Android did not allow access to the installed game package.");
+            }
+
+            byte[] plistBytes = readLevelDataFromApk(apk);
+            if (plistBytes == null) {
+                return new ImportResult(false, 0, 0,
+                        "LevelData.plist was not found inside this Geometry Dash package.");
+            }
+            return importPlistBytes(appContext, plistBytes);
+        } catch (PackageManager.NameNotFoundException error) {
+            return new ImportResult(false, 0, 0,
+                    "Geometry Dash was not found. Confirm that the full game is installed.");
+        } catch (Exception error) {
+            return new ImportResult(false, 0, 0,
+                    "Import failed: " + safeMessage(error));
+        }
+    }
+
+    private static ApplicationInfo getGameApplicationInfo(Context context)
+            throws PackageManager.NameNotFoundException {
+        PackageManager packageManager = context.getPackageManager();
+        try {
+            return packageManager.getApplicationInfo(GAME_PACKAGE, 0);
+        } catch (PackageManager.NameNotFoundException notFound) {
+            try {
+                return packageManager.getApplicationInfo("com.robtopx.geometryjump2", 0);
+            } catch (PackageManager.NameNotFoundException alsoMissing) {
+                throw notFound;
+            }
+        }
+    }
+
+    private static byte[] readLevelDataFromApk(File apk) throws IOException {
+        String[] likelyPaths = {
+                "assets/Resources/LevelData.plist",
+                "Resources/LevelData.plist",
+                "assets/LevelData.plist",
+                "LevelData.plist"
+        };
+
+        try (ZipFile zip = new ZipFile(apk)) {
+            for (String path : likelyPaths) {
+                ZipEntry entry = zip.getEntry(path);
+                if (entry != null) return readBounded(zip.getInputStream(entry), MAX_PLIST_BYTES);
+            }
+
+            java.util.Enumeration<? extends ZipEntry> entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                ZipEntry entry = entries.nextElement();
+                if (!entry.isDirectory() && entry.getName().endsWith("/LevelData.plist")) {
+                    return readBounded(zip.getInputStream(entry), MAX_PLIST_BYTES);
+                }
+            }
+        }
+        return null;
+    }
+
+    private static byte[] readBounded(InputStream input, int maximumBytes) throws IOException {
+        try (InputStream source = input;
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[16 * 1024];
+            int read;
+            int total = 0;
+            while ((read = source.read(buffer)) != -1) {
+                total += read;
+                if (total > maximumBytes) {
+                    throw new IOException("The level resource is larger than the safety limit.");
+                }
+                output.write(buffer, 0, read);
+            }
+            return output.toByteArray();
+        }
+    }
+
+    static ImportResult importPlistBytes(Context context, byte[] plistBytes) {
+        if (plistBytes == null || plistBytes.length == 0) {
+            return new ImportResult(false, 0, 0, "The selected level data file is empty.");
+        }
+        if (plistBytes.length > MAX_PLIST_BYTES) {
+            return new ImportResult(false, 0, 0, "The level data file is too large.");
+        }
+
+        try {
+            NSObject parsed = PropertyListParser.parse(plistBytes);
+            if (!(parsed instanceof NSDictionary)) {
+                return new ImportResult(false, 0, 0,
+                        "The level data file does not contain a property-list dictionary.");
+            }
+
+            NSDictionary dictionary = (NSDictionary) parsed;
+            JSONArray levels = new JSONArray();
+            int totalObjects = 0;
+
+            for (int id = 1; id <= LEVEL_NAMES.length; id++) {
+                NSObject entry = dictionary.get(Integer.toString(id));
+                if (entry == null) {
+                    return new ImportResult(false, 0, 0,
+                            "The file is missing official level " + id
+                                    + " (" + LEVEL_NAMES[id - 1] + ").");
+                }
+
+                Object javaValue = entry.toJavaObject();
+                if (javaValue == null) {
+                    return new ImportResult(false, 0, 0,
+                            "Official level " + id + " has no readable level string.");
+                }
+
+                String decoded = decodeOfficialLevelString(javaValue.toString());
+                ParsedLevel level = parseLevel(id, LEVEL_NAMES[id - 1], decoded);
+                if (level.objects.isEmpty()) {
+                    return new ImportResult(false, 0, 0,
+                            "Official level " + id + " decoded, but contained no readable objects.");
+                }
+
+                JSONObject levelJson = new JSONObject();
+                levelJson.put("id", level.id);
+                levelJson.put("name", level.name);
+                JSONArray objectsJson = new JSONArray();
+
+                for (LevelObject object : level.objects) {
+                    JSONObject objectJson = new JSONObject();
+                    objectJson.put("id", object.id);
+                    objectJson.put("x", object.x);
+                    objectJson.put("y", object.y);
+                    objectsJson.put(objectJson);
+                }
+                levelJson.put("objects", objectsJson);
+                levelJson.put("objectCount", objectsJson.length());
+                levels.put(levelJson);
+                totalObjects += level.objects.size();
+            }
+
+            JSONObject cache = new JSONObject();
+            cache.put("formatVersion", 1);
+            cache.put("classicLevelCount", levels.length());
+            cache.put("totalObjects", totalObjects);
+            cache.put("levels", levels);
+            writeCache(context, cache);
+
+            return new ImportResult(true, levels.length(), totalObjects,
+                    "Imported all 22 official classic levels.");
+        } catch (Exception error) {
+            return new ImportResult(false, 0, 0,
+                    "Could not decode official levels: " + safeMessage(error));
+        }
+    }
+
+    static String decodeOfficialLevelString(String truncatedBase64) throws IOException {
+        if (truncatedBase64 == null || truncatedBase64.trim().isEmpty()) {
+            throw new IOException("An official level string is empty.");
+        }
+
+        String completeBase64 = OFFICIAL_PREFIX + truncatedBase64.trim();
+        final byte[] compressed;
+        try {
+            compressed = Base64.getUrlDecoder().decode(completeBase64);
+        } catch (IllegalArgumentException error) {
+            throw new IOException("The official level string is not valid Base64 data.", error);
+        }
+
+        try (GZIPInputStream gzip = new GZIPInputStream(new ByteArrayInputStream(compressed))) {
+            byte[] raw = readBounded(gzip, MAX_DECOMPRESSED_LEVEL_BYTES);
+            return new String(raw, StandardCharsets.UTF_8);
+        }
+    }
+
+    static ParsedLevel parseLevel(int id, String name, String rawLevel) throws IOException {
+        if (rawLevel == null || rawLevel.isEmpty()) {
+            throw new IOException("The decoded level string is empty.");
+        }
+
+        String[] segments = rawLevel.split(";", -1);
+        List<LevelObject> objects = new ArrayList<>();
+
+        for (int i = 1; i < segments.length; i++) {
+            String segment = segments[i].trim();
+            if (segment.isEmpty()) continue;
+
+            String[] pairs = segment.split(",");
+            if (pairs.length < 6 || pairs.length % 2 != 0) continue;
+
+            Integer objectId = null;
+            Float x = null;
+            Float y = null;
+
+            for (int p = 0; p + 1 < pairs.length; p += 2) {
+                String key = pairs[p].trim();
+                String value = pairs[p + 1].trim();
+                try {
+                    if ("1".equals(key)) objectId = Integer.parseInt(value);
+                    else if ("2".equals(key)) x = Float.parseFloat(value);
+                    else if ("3".equals(key)) y = Float.parseFloat(value);
+                } catch (NumberFormatException ignored) {
+                    // Ignore malformed properties and validate the object below.
+                }
+            }
+
+            if (objectId != null && x != null && y != null
+                    && Float.isFinite(x) && Float.isFinite(y)) {
+                objects.add(new LevelObject(objectId, x, y));
+            }
+        }
+
+        return new ParsedLevel(id, name, objects);
+    }
+
+    private static void writeCache(Context context, JSONObject cache)
+            throws IOException, JSONException {
+        File target = new File(context.getFilesDir(), CACHE_NAME);
+        File temporary = new File(context.getFilesDir(), CACHE_NAME + ".tmp");
+
+        try (GZIPOutputStream gzip = new GZIPOutputStream(new FileOutputStream(temporary))) {
+            gzip.write(cache.toString().getBytes(StandardCharsets.UTF_8));
+        }
+
+        if (target.exists() && !target.delete()) {
+            temporary.delete();
+            throw new IOException("Could not replace the previous level cache.");
+        }
+        if (!temporary.renameTo(target)) {
+            temporary.delete();
+            throw new IOException("Could not save the imported level cache.");
+        }
+    }
+
+    public static Summary getSummary(Context context) {
+        File cacheFile = new File(context.getFilesDir(), CACHE_NAME);
+        if (!cacheFile.isFile()) return null;
+
+        try (GZIPInputStream gzip = new GZIPInputStream(new FileInputStream(cacheFile))) {
+            byte[] bytes = readBounded(gzip, MAX_DECOMPRESSED_LEVEL_BYTES);
+            JSONObject cache = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
+            return new Summary(
+                    cache.optInt("classicLevelCount", 0),
+                    cache.optInt("totalObjects", 0));
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static String safeMessage(Throwable error) {
+        String message = error.getMessage();
+        if (message == null || message.trim().isEmpty()) return "Unknown error";
+        return message.length() > 160 ? message.substring(0, 160) : message;
+    }
+}

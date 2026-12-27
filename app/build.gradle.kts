@@ -10,8 +10,8 @@ android {
         applicationId = "com.example.overlaystudio"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.3"
+        versionCode = 5
+        versionName = "1.4"
     }
 
     compileOptions {
@@ -22,5 +22,6 @@ android {
 
 dependencies {
     implementation("org.mozilla:rhino:1.7.15")
+    implementation("com.googlecode.plist:dd-plist:1.30")
     testImplementation("junit:junit:4.13.2")
 }
