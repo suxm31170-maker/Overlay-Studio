@@ -17,6 +17,34 @@ import static org.junit.Assert.assertTrue;
 
 public class OfficialLevelLibraryTest {
     @Test
+    public void exposesOnlyTheTwentyTwoBuiltInClassicLevelsInOrder() {
+        assertArrayEquals(new String[]{
+                "Stereo Madness",
+                "Back on Track",
+                "Polargeist",
+                "Dry Out",
+                "Base After Base",
+                "Can't Let Go",
+                "Jumper",
+                "Time Machine",
+                "Cycles",
+                "xStep",
+                "Clutterfunk",
+                "Theory of Everything",
+                "Electroman Adventures",
+                "Clubstep",
+                "Electrodynamix",
+                "Hexagon Force",
+                "Blast Processing",
+                "Theory of Everything 2",
+                "Geometrical Dominator",
+                "Deadlocked",
+                "Fingerdash",
+                "Dash"
+        }, OfficialLevelLibrary.getClassicLevelNames());
+    }
+
+    @Test
     public void decodesOfficialTruncatedGzipBase64() throws Exception {
         String raw = "kA1,0,kA2,0;1,8,2,90,3,15,21,3;";
         assertEquals(raw, OfficialLevelLibrary.decodeOfficialLevelString(makeOfficialEncoding(raw)));
