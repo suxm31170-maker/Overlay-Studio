@@ -456,7 +456,7 @@ public class ScreenCaptureService extends Service {
         } else if (latestBarProgressPercent >= 0f) {
             latestProgressPercent = latestBarProgressPercent;
             latestProgressSummary = String.format(Locale.getDefault(),
-                    "HUD %.1f%% bar only • waiting for % text",
+                    "HUD %.1f%% bar only • waiting for %% text",
                     latestBarProgressPercent);
         } else {
             latestProgressPercent = -1f;
