@@ -4,8 +4,10 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
@@ -38,6 +40,9 @@ import java.util.Map;
 public class OverlayService extends Service {
     public static final String ACTION_SYNC_COMMANDS =
             "com.example.overlaystudio.SYNC_COMMANDS";
+    public static final String ACTION_SCREEN_ANALYSIS_STATUS =
+            "com.example.overlaystudio.SCREEN_ANALYSIS_STATUS";
+    public static final String EXTRA_ANALYSIS_STATUS = "analysis_status";
 
     private static final String CHANNEL_ID = "overlay_studio_channel";
     private static final String PREFS_NAME = "overlay_studio_overlay";
@@ -56,6 +61,8 @@ public class OverlayService extends Service {
     private TextView timerText;
     private TextView counterText;
     private TextView scriptStatusText;
+    private TextView screenAnalysisText;
+    private boolean screenReceiverRegistered = false;
     private Button timerButton;
     private Button collapseButton;
     private Button closeButton;
@@ -125,10 +132,28 @@ public class OverlayService extends Service {
         }
     };
 
+    private final BroadcastReceiver screenAnalysisReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (!ACTION_SCREEN_ANALYSIS_STATUS.equals(intent.getAction())) return;
+            String status = intent.getStringExtra(EXTRA_ANALYSIS_STATUS);
+            if (screenAnalysisText != null && status != null) {
+                screenAnalysisText.setText(status);
+            }
+        }
+    };
+
     @Override
     public void onCreate() {
         super.onCreate();
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
+        IntentFilter analysisFilter = new IntentFilter(ACTION_SCREEN_ANALYSIS_STATUS);
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(screenAnalysisReceiver, analysisFilter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(screenAnalysisReceiver, analysisFilter);
+        }
+        screenReceiverRegistered = true;
         android.content.SharedPreferences preferences =
                 getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         counter = preferences.getInt("counter", 0);
@@ -289,6 +314,17 @@ public class OverlayService extends Service {
         scriptStatusText = makeText("No active commands", 12, Color.WHITE);
         scriptStatusText.setPadding(0, dp(4), 0, dp(4));
         toolsPanel.addView(scriptStatusText);
+
+        TextView screenAnalysisTitle = makeText("SCREEN ANALYZER", 11, Color.LTGRAY);
+        screenAnalysisTitle.setPadding(0, dp(12), 0, dp(2));
+        toolsPanel.addView(screenAnalysisTitle);
+
+        screenAnalysisText = makeText(
+                getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE)
+                        .getString("last_status", "Not running"),
+                12, Color.WHITE);
+        screenAnalysisText.setPadding(0, dp(4), 0, dp(4));
+        toolsPanel.addView(screenAnalysisText);
 
         customButtonsPanel = new LinearLayout(this);
         customButtonsPanel.setOrientation(LinearLayout.VERTICAL);
@@ -629,6 +665,14 @@ public class OverlayService extends Service {
     public void onDestroy() {
         destroying = true;
         handler.removeCallbacks(timerTick);
+        if (screenReceiverRegistered) {
+            try {
+                unregisterReceiver(screenAnalysisReceiver);
+            } catch (IllegalArgumentException ignored) {
+                // Receiver may already have been unregistered by the platform.
+            }
+            screenReceiverRegistered = false;
+        }
         if (timerRunning) {
             elapsedBeforeStart += Math.max(
                     0L, SystemClock.elapsedRealtime() - startedAt);

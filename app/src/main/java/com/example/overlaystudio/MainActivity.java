@@ -94,6 +94,12 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "Floating toolbox hidden.", Toast.LENGTH_SHORT).show();
         });
 
+        Button screenAnalyzerButton = new Button(this);
+        screenAnalyzerButton.setText("Open Screen Analyzer");
+        layout.addView(screenAnalyzerButton);
+        screenAnalyzerButton.setOnClickListener(v ->
+                startActivity(new Intent(this, ScreenAnalyzerActivity.class)));
+
         TextView commandsTitle = new TextView(this);
         commandsTitle.setText("My commands");
         commandsTitle.setTextSize(23);
