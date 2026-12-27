@@ -13,6 +13,9 @@ import java.util.UUID;
 public final class CommandStore {
     private static final String PREFS_NAME = "overlay_studio_commands";
     private static final String KEY_COMMANDS = "commands";
+    public static final int MAX_COMMANDS = 30;
+    public static final int MAX_NAME_LENGTH = 40;
+    public static final int MAX_CODE_LENGTH = 30_000;
 
     private CommandStore() { }
 
@@ -41,21 +44,25 @@ public final class CommandStore {
 
         try {
             JSONArray array = new JSONArray(saved);
-            for (int i = 0; i < array.length(); i++) {
+            for (int i = 0; i < array.length() && commands.size() < MAX_COMMANDS; i++) {
                 JSONObject item = array.optJSONObject(i);
                 if (item == null) continue;
 
-                String id = item.optString("id", "");
-                String name = item.optString("name", "Untitled command");
+                String id = item.optString("id", "").trim();
+                String name = item.optString("name", "Untitled command").trim();
                 String code = item.optString("code", "");
                 boolean enabled = item.optBoolean("enabled", false);
 
-                if (!id.isEmpty()) {
-                    commands.add(new Command(id, name, code, enabled));
+                if (id.isEmpty() || name.isEmpty()
+                        || name.length() > MAX_NAME_LENGTH
+                        || code.length() > MAX_CODE_LENGTH) {
+                    continue;
                 }
+
+                commands.add(new Command(id, name, code, enabled));
             }
         } catch (Exception ignored) {
-            // A damaged preferences value should not prevent the app from opening.
+            // Keep the app usable if saved data is malformed.
         }
 
         return commands;
@@ -69,11 +76,25 @@ public final class CommandStore {
         return null;
     }
 
-    public static void save(Context context, Command command) {
-        if (command == null) return;
+    public static boolean save(Context context, Command command) {
+        if (command == null) throw new IllegalArgumentException("Command is missing.");
+
+        String name = command.name == null ? "" : command.name.trim();
+        String code = command.code == null ? "" : command.code;
+        if (name.isEmpty()) throw new IllegalArgumentException("Enter a command name.");
+        if (name.length() > MAX_NAME_LENGTH) {
+            throw new IllegalArgumentException("Command names must be 40 characters or fewer.");
+        }
+        if (code.trim().isEmpty()) throw new IllegalArgumentException("The script is empty.");
+        if (code.length() > MAX_CODE_LENGTH) {
+            throw new IllegalArgumentException("Scripts must be 30,000 characters or fewer.");
+        }
+
         if (command.id == null || command.id.trim().isEmpty()) {
             command.id = UUID.randomUUID().toString();
         }
+        command.name = name;
+        command.code = code;
 
         List<Command> commands = getAll(context);
         boolean replaced = false;
@@ -86,7 +107,13 @@ public final class CommandStore {
             }
         }
 
-        if (!replaced) commands.add(command);
+        if (!replaced) {
+            if (commands.size() >= MAX_COMMANDS) {
+                throw new IllegalStateException(
+                        "You can save up to 30 commands. Delete one before adding another.");
+            }
+            commands.add(command);
+        }
 
         JSONArray array = new JSONArray();
         try {
@@ -98,22 +125,23 @@ public final class CommandStore {
                 object.put("enabled", item.enabled);
                 array.put(object);
             }
-            preferences(context).edit().putString(KEY_COMMANDS, array.toString()).apply();
-        } catch (Exception ignored) {
-            // Values are simple strings and booleans; this is only a final safety guard.
+            return preferences(context).edit()
+                    .putString(KEY_COMMANDS, array.toString())
+                    .commit();
+        } catch (Exception error) {
+            return false;
         }
     }
 
-    public static void setEnabled(Context context, String id, boolean enabled) {
+    public static boolean setEnabled(Context context, String id, boolean enabled) {
         Command command = find(context, id);
-        if (command != null) {
-            command.enabled = enabled;
-            save(context, command);
-        }
+        if (command == null) return false;
+        command.enabled = enabled;
+        return save(context, command);
     }
 
-    public static void delete(Context context, String id) {
-        if (id == null) return;
+    public static boolean delete(Context context, String id) {
+        if (id == null) return false;
         List<Command> commands = getAll(context);
         JSONArray array = new JSONArray();
 
@@ -127,9 +155,11 @@ public final class CommandStore {
                 object.put("enabled", command.enabled);
                 array.put(object);
             }
-            preferences(context).edit().putString(KEY_COMMANDS, array.toString()).apply();
-        } catch (Exception ignored) {
-            // Keep the app usable if local data cannot be rewritten.
+            return preferences(context).edit()
+                    .putString(KEY_COMMANDS, array.toString())
+                    .commit();
+        } catch (Exception error) {
+            return false;
         }
     }
 

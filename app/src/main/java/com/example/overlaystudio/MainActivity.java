@@ -1,6 +1,7 @@
 package com.example.overlaystudio;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
@@ -8,6 +9,7 @@ import android.os.Bundle;
 import android.provider.Settings;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.CompoundButton;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Switch;
@@ -18,6 +20,8 @@ import java.util.List;
 
 public class MainActivity extends Activity {
     private TextView statusText;
+    private TextView commandSummary;
+    private Button addCommandButton;
     private LinearLayout commandList;
 
     private int dp(float value) {
@@ -29,45 +33,53 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
 
         ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(0xFFF5F7FA);
+
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(dp(20), dp(28), dp(20), dp(24));
+        layout.setPadding(dp(20), dp(28), dp(20), dp(28));
         scroll.addView(layout);
 
         TextView title = new TextView(this);
         title.setText("Overlay Studio");
-        title.setTextSize(28);
+        title.setTextSize(29);
+        title.setTextColor(0xFF1B2638);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         layout.addView(title);
 
         TextView description = new TextView(this);
         description.setText(
-                "Your personal floating toolkit. Enable overlay permission to display controls over other apps."
+                "Your floating toolbox, stopwatch, counter and custom JavaScript commands."
         );
         description.setTextSize(15);
-        description.setPadding(0, dp(8), 0, dp(12));
+        description.setTextColor(0xFF58677D);
+        description.setPadding(0, dp(7), 0, dp(16));
         layout.addView(description);
 
+        LinearLayout statusCard = new LinearLayout(this);
+        statusCard.setOrientation(LinearLayout.VERTICAL);
+        statusCard.setPadding(dp(14), dp(12), dp(14), dp(12));
+        statusCard.setBackgroundColor(0xFFE8EDF5);
+
+        TextView statusTitle = new TextView(this);
+        statusTitle.setText("OVERLAY PERMISSION");
+        statusTitle.setTextSize(11);
+        statusTitle.setTextColor(0xFF58677D);
+        statusTitle.setTypeface(null, android.graphics.Typeface.BOLD);
+        statusCard.addView(statusTitle);
+
         statusText = new TextView(this);
-        statusText.setTextSize(14);
-        statusText.setPadding(0, 0, 0, dp(12));
-        layout.addView(statusText);
+        statusText.setTextSize(15);
+        statusText.setTypeface(null, android.graphics.Typeface.BOLD);
+        statusText.setPadding(0, dp(5), 0, 0);
+        statusCard.addView(statusText);
+        layout.addView(statusCard);
 
         Button permissionButton = new Button(this);
         permissionButton.setText("Enable overlay permission");
         layout.addView(permissionButton);
-
-        permissionButton.setOnClickListener(v -> {
-            if (!Settings.canDrawOverlays(this)) {
-                Intent intent = new Intent(
-                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:" + getPackageName())
-                );
-                startActivity(intent);
-            } else {
-                Toast.makeText(this, "Permission already enabled!", Toast.LENGTH_SHORT).show();
-            }
-        });
+        permissionButton.setOnClickListener(v -> openOverlayPermission());
 
         Button showButton = new Button(this);
         showButton.setText("Show floating toolbox");
@@ -77,25 +89,35 @@ public class MainActivity extends Activity {
         Button hideButton = new Button(this);
         hideButton.setText("Hide floating toolbox");
         layout.addView(hideButton);
-        hideButton.setOnClickListener(v ->
-                stopService(new Intent(this, OverlayService.class)));
+        hideButton.setOnClickListener(v -> {
+            stopService(new Intent(this, OverlayService.class));
+            Toast.makeText(this, "Floating toolbox hidden.", Toast.LENGTH_SHORT).show();
+        });
 
         TextView commandsTitle = new TextView(this);
         commandsTitle.setText("My commands");
-        commandsTitle.setTextSize(22);
+        commandsTitle.setTextSize(23);
+        commandsTitle.setTextColor(0xFF1B2638);
         commandsTitle.setTypeface(null, android.graphics.Typeface.BOLD);
-        commandsTitle.setPadding(0, dp(28), 0, dp(4));
+        commandsTitle.setPadding(0, dp(26), 0, dp(4));
         layout.addView(commandsTitle);
+
+        commandSummary = new TextView(this);
+        commandSummary.setTextSize(13);
+        commandSummary.setTextColor(0xFF58677D);
+        commandSummary.setPadding(0, 0, 0, dp(10));
+        layout.addView(commandSummary);
 
         TextView commandsDescription = new TextView(this);
         commandsDescription.setText(
-                "Save JavaScript commands here, then switch each one ON or OFF. " +
-                "Your commands stay on this phone."
+                "Save JavaScript commands on this phone. Switch each command ON or OFF. " +
+                "Use Test code before enabling a script you have edited."
         );
         commandsDescription.setTextSize(14);
+        commandsDescription.setTextColor(0xFF58677D);
         layout.addView(commandsDescription);
 
-        Button addCommandButton = new Button(this);
+        addCommandButton = new Button(this);
         addCommandButton.setText("+ Add command");
         layout.addView(addCommandButton);
         addCommandButton.setOnClickListener(v ->
@@ -122,12 +144,27 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void updateStatus() {
-        if (statusText != null) {
-            statusText.setText(Settings.canDrawOverlays(this)
-                    ? "Overlay permission: ENABLED"
-                    : "Overlay permission: NOT ENABLED");
+    private void openOverlayPermission() {
+        if (Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "Overlay permission is already enabled.", Toast.LENGTH_SHORT)
+                    .show();
+            updateStatus();
+            return;
         }
+
+        Intent intent = new Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:" + getPackageName()));
+        startActivity(intent);
+    }
+
+    private void updateStatus() {
+        if (statusText == null) return;
+        boolean enabled = Settings.canDrawOverlays(this);
+        statusText.setText(enabled
+                ? "Enabled. Overlay Studio can appear over other apps."
+                : "Not enabled. Tap the button below to allow floating controls.");
+        statusText.setTextColor(enabled ? 0xFF187447 : 0xFF9B5B14);
     }
 
     private void refreshCommands() {
@@ -135,11 +172,26 @@ public class MainActivity extends Activity {
         commandList.removeAllViews();
 
         List<CommandStore.Command> commands = CommandStore.getAll(this);
+        int enabledCount = 0;
+        for (CommandStore.Command command : commands) {
+            if (command.enabled) enabledCount++;
+        }
+        if (commandSummary != null) {
+            commandSummary.setText(commands.size() + " / " + CommandStore.MAX_COMMANDS
+                    + " saved  •  " + enabledCount + " enabled");
+        }
+        if (addCommandButton != null) {
+            boolean canAdd = commands.size() < CommandStore.MAX_COMMANDS;
+            addCommandButton.setEnabled(canAdd);
+            addCommandButton.setText(canAdd ? "+ Add command" : "Command limit reached");
+        }
+
         if (commands.isEmpty()) {
             TextView empty = new TextView(this);
-            empty.setText("No commands saved yet.");
+            empty.setText("No commands saved yet. Add one to create your first custom tool.");
             empty.setTextSize(14);
-            empty.setPadding(0, dp(12), 0, dp(12));
+            empty.setTextColor(0xFF58677D);
+            empty.setPadding(0, dp(14), 0, dp(14));
             commandList.addView(empty);
             return;
         }
@@ -152,8 +204,8 @@ public class MainActivity extends Activity {
     private void addCommandRow(CommandStore.Command command) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(12), dp(8), dp(12), dp(8));
-        card.setBackgroundColor(0xFFF0F2F6);
+        card.setPadding(dp(12), dp(10), dp(12), dp(8));
+        card.setBackgroundColor(0xFFE8EDF5);
 
         LinearLayout top = new LinearLayout(this);
         top.setGravity(android.view.Gravity.CENTER_VERTICAL);
@@ -164,12 +216,14 @@ public class MainActivity extends Activity {
         TextView name = new TextView(this);
         name.setText(command.name);
         name.setTextSize(17);
+        name.setTextColor(0xFF1B2638);
         name.setTypeface(null, android.graphics.Typeface.BOLD);
         nameColumn.addView(name);
 
         TextView state = new TextView(this);
-        state.setText(command.enabled ? "Enabled" : "Disabled");
+        state.setText(command.enabled ? "Active" : "Inactive");
         state.setTextSize(12);
+        state.setTextColor(0xFF58677D);
         nameColumn.addView(state);
 
         top.addView(nameColumn, new LinearLayout.LayoutParams(0,
@@ -180,22 +234,40 @@ public class MainActivity extends Activity {
         enabledSwitch.setChecked(command.enabled);
         top.addView(enabledSwitch);
 
-        enabledSwitch.setOnCheckedChangeListener((button, checked) -> {
+        CompoundButton.OnCheckedChangeListener switchListener = (button, checked) -> {
             if (checked && !Settings.canDrawOverlays(this)) {
+                button.setOnCheckedChangeListener(null);
                 button.setChecked(false);
-                Toast.makeText(this, "Enable overlay permission first.", Toast.LENGTH_SHORT).show();
-                Intent permissionIntent = new Intent(
-                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:" + getPackageName())
-                );
-                startActivity(permissionIntent);
+                button.setOnCheckedChangeListener(thisSwitchListener(enabledSwitch, command, state));
+                Toast.makeText(this,
+                        "Enable overlay permission before turning commands ON.",
+                        Toast.LENGTH_LONG).show();
+                openOverlayPermission();
                 return;
             }
 
-            CommandStore.setEnabled(this, command.id, checked);
-            state.setText(checked ? "Enabled" : "Disabled");
-            startOverlayService();
-        });
+            boolean saved;
+            try {
+                saved = CommandStore.setEnabled(this, command.id, checked);
+            } catch (RuntimeException error) {
+                saved = false;
+            }
+
+            if (!saved) {
+                button.setOnCheckedChangeListener(null);
+                button.setChecked(command.enabled);
+                button.setOnCheckedChangeListener(thisSwitchListener(enabledSwitch, command, state));
+                Toast.makeText(this, "Could not save that command setting.", Toast.LENGTH_LONG)
+                        .show();
+                return;
+            }
+
+            command.enabled = checked;
+            state.setText(checked ? "Active" : "Inactive");
+            if (Settings.canDrawOverlays(this)) startOverlayService();
+            refreshCommands();
+        };
+        enabledSwitch.setOnCheckedChangeListener(switchListener);
 
         card.addView(top);
 
@@ -212,11 +284,20 @@ public class MainActivity extends Activity {
         Button delete = new Button(this);
         delete.setText("Delete");
         actions.addView(delete, new LinearLayout.LayoutParams(0, dp(44), 1));
-        delete.setOnClickListener(v -> {
-            CommandStore.delete(this, command.id);
-            refreshCommands();
-            startOverlayService();
-        });
+        delete.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("Delete command?")
+                .setMessage("Delete " + command.name + "? This cannot be undone.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Delete", (dialog, which) -> {
+                    boolean deleted = CommandStore.delete(this, command.id);
+                    if (!deleted) {
+                        Toast.makeText(this, "Could not delete that command.", Toast.LENGTH_LONG)
+                                .show();
+                    }
+                    refreshCommands();
+                    if (Settings.canDrawOverlays(this)) startOverlayService();
+                })
+                .show());
 
         card.addView(actions);
 
@@ -226,9 +307,43 @@ public class MainActivity extends Activity {
         commandList.addView(card, cardParams);
     }
 
+    private CompoundButton.OnCheckedChangeListener thisSwitchListener(
+            Switch enabledSwitch, CommandStore.Command command, TextView state) {
+        return (button, checked) -> {
+            if (checked && !Settings.canDrawOverlays(this)) {
+                button.setOnCheckedChangeListener(null);
+                button.setChecked(false);
+                button.setOnCheckedChangeListener(thisSwitchListener(enabledSwitch, command, state));
+                Toast.makeText(this, "Enable overlay permission first.", Toast.LENGTH_LONG).show();
+                openOverlayPermission();
+                return;
+            }
+
+            boolean saved;
+            try {
+                saved = CommandStore.setEnabled(this, command.id, checked);
+            } catch (RuntimeException error) {
+                saved = false;
+            }
+            if (!saved) {
+                button.setOnCheckedChangeListener(null);
+                button.setChecked(command.enabled);
+                button.setOnCheckedChangeListener(thisSwitchListener(enabledSwitch, command, state));
+                Toast.makeText(this, "Could not save that command setting.", Toast.LENGTH_LONG)
+                        .show();
+                return;
+            }
+            command.enabled = checked;
+            state.setText(checked ? "Active" : "Inactive");
+            if (Settings.canDrawOverlays(this)) startOverlayService();
+            refreshCommands();
+        };
+    }
+
     private void startOverlayService() {
         if (!Settings.canDrawOverlays(this)) {
             Toast.makeText(this, "Enable overlay permission first.", Toast.LENGTH_SHORT).show();
+            openOverlayPermission();
             return;
         }
 

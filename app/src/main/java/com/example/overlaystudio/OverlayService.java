@@ -13,6 +13,8 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -31,11 +33,15 @@ import java.util.Locale;
 import java.util.Map;
 
 public class OverlayService extends Service {
-    public static final String ACTION_SYNC_COMMANDS = "com.example.overlaystudio.SYNC_COMMANDS";
+    public static final String ACTION_SYNC_COMMANDS =
+            "com.example.overlaystudio.SYNC_COMMANDS";
 
     private static final String CHANNEL_ID = "overlay_studio_channel";
+    private static final String PREFS_NAME = "overlay_studio_overlay";
     private static final int NOTIFICATION_ID = 1;
     private static final int DEFAULT_CARD_COLOR = Color.rgb(25, 31, 45);
+    private static final int MAX_BUTTONS_PER_COMMAND = 8;
+    private static final int MAX_VISIBLE_CUSTOM_BUTTONS = 16;
 
     private WindowManager windowManager;
     private View floatingView;
@@ -47,6 +53,8 @@ public class OverlayService extends Service {
     private TextView counterText;
     private TextView scriptStatusText;
     private Button timerButton;
+    private Button collapseButton;
+    private Button closeButton;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private long elapsedBeforeStart = 0L;
@@ -54,6 +62,7 @@ public class OverlayService extends Service {
     private boolean timerRunning = false;
     private int counter = 0;
     private boolean destroying = false;
+    private boolean expanded = true;
 
     private final LinkedHashMap<String, CommandRuntime> commandRuntimes =
             new LinkedHashMap<>();
@@ -71,7 +80,7 @@ public class OverlayService extends Service {
     private static final class CommandEffects {
         String text;
         Integer color;
-        Float opacity = 1.0f;
+        Float opacity;
         final List<CustomButton> buttons = new ArrayList<>();
     }
 
@@ -85,11 +94,10 @@ public class OverlayService extends Service {
         @Override
         public void run() {
             if (timerText != null && timerRunning) {
-                long elapsed = elapsedBeforeStart + (System.currentTimeMillis() - startedAt);
-                long seconds = elapsed / 1000L;
-                timerText.setText(String.format(Locale.getDefault(), "%02d:%02d",
-                        seconds / 60L, seconds % 60L));
-                handler.postDelayed(this, 500L);
+                long elapsed = elapsedBeforeStart
+                        + (SystemClock.elapsedRealtime() - startedAt);
+                timerText.setText(formatElapsed(elapsed));
+                handler.postDelayed(this, 250L);
             }
         }
     };
@@ -98,10 +106,21 @@ public class OverlayService extends Service {
     public void onCreate() {
         super.onCreate();
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
+        android.content.SharedPreferences preferences =
+                getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        counter = preferences.getInt("counter", 0);
+        expanded = preferences.getBoolean("expanded", true);
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if (!Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "Overlay permission is no longer enabled.", Toast.LENGTH_LONG)
+                    .show();
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+
         createNotificationChannel();
         Notification notification = new Notification.Builder(this, CHANNEL_ID)
                 .setContentTitle("Overlay Studio")
@@ -118,7 +137,7 @@ public class OverlayService extends Service {
         }
 
         if (floatingView == null) showFloatingToolbox();
-        syncEnabledCommands();
+        if (floatingView != null) syncEnabledCommands();
         return START_NOT_STICKY;
     }
 
@@ -136,11 +155,11 @@ public class OverlayService extends Service {
     }
 
     private GradientDrawable roundedBackground(int color, int strokeColor) {
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(color);
-        bg.setCornerRadius(dp(16));
-        bg.setStroke(dp(1), strokeColor);
-        return bg;
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(color);
+        background.setCornerRadius(dp(16));
+        background.setStroke(dp(1), strokeColor);
+        return background;
     }
 
     private TextView makeText(String value, float size, int color) {
@@ -169,12 +188,15 @@ public class OverlayService extends Service {
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
+
         TextView title = makeText("OVERLAY STUDIO", 13, Color.WHITE);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
-        header.addView(title, new LinearLayout.LayoutParams(0, dp(40), 1));
+        title.setContentDescription("Drag to move Overlay Studio");
+        header.addView(title, new LinearLayout.LayoutParams(0, dp(42), 1));
 
-        Button collapseButton = makeButton("−");
-        header.addView(collapseButton, new LinearLayout.LayoutParams(dp(48), dp(40)));
+        collapseButton = makeButton(expanded ? "−" : "+");
+        collapseButton.setContentDescription(expanded ? "Collapse toolbox" : "Expand toolbox");
+        header.addView(collapseButton, new LinearLayout.LayoutParams(dp(48), dp(42)));
         card.addView(header);
 
         toolsPanel = new LinearLayout(this);
@@ -186,21 +208,25 @@ public class OverlayService extends Service {
 
         LinearLayout counterRow = new LinearLayout(this);
         counterRow.setGravity(Gravity.CENTER_VERTICAL);
-        counterText = makeText("Count: 0", 16, Color.WHITE);
+        counterText = makeText("Count: " + counter, 16, Color.WHITE);
         counterRow.addView(counterText, new LinearLayout.LayoutParams(0, dp(48), 1));
 
         Button addButton = makeButton("+1");
         counterRow.addView(addButton, new LinearLayout.LayoutParams(dp(76), dp(44)));
         addButton.setOnClickListener(v -> {
+            if (counter == Integer.MAX_VALUE) {
+                Toast.makeText(this, "Counter limit reached.", Toast.LENGTH_SHORT).show();
+                return;
+            }
             counter++;
-            counterText.setText("Count: " + counter);
+            updateCounterDisplay();
         });
 
         Button resetCounter = makeButton("Reset");
         counterRow.addView(resetCounter, new LinearLayout.LayoutParams(dp(76), dp(44)));
         resetCounter.setOnClickListener(v -> {
             counter = 0;
-            counterText.setText("Count: 0");
+            updateCounterDisplay();
         });
         toolsPanel.addView(counterRow);
 
@@ -210,11 +236,11 @@ public class OverlayService extends Service {
 
         LinearLayout timerRow = new LinearLayout(this);
         timerRow.setGravity(Gravity.CENTER_VERTICAL);
-        timerText = makeText("00:00", 20, Color.WHITE);
+        timerText = makeText("00:00:00", 20, Color.WHITE);
         timerRow.addView(timerText, new LinearLayout.LayoutParams(0, dp(48), 1));
 
         timerButton = makeButton("Start");
-        timerRow.addView(timerButton, new LinearLayout.LayoutParams(dp(88), dp(44)));
+        timerRow.addView(timerButton, new LinearLayout.LayoutParams(dp(76), dp(44)));
         timerButton.setOnClickListener(v -> toggleTimer());
 
         Button resetTimerButton = makeButton("Reset");
@@ -233,10 +259,9 @@ public class OverlayService extends Service {
         customButtonsPanel = new LinearLayout(this);
         customButtonsPanel.setOrientation(LinearLayout.VERTICAL);
         toolsPanel.addView(customButtonsPanel);
-
         card.addView(toolsPanel);
 
-        Button closeButton = makeButton("Close toolbox");
+        closeButton = makeButton("Close toolbox");
         closeButton.setTextColor(Color.WHITE);
         closeButton.setBackgroundTintList(
                 android.content.res.ColorStateList.valueOf(Color.rgb(150, 55, 65)));
@@ -246,11 +271,19 @@ public class OverlayService extends Service {
         card.addView(closeButton, closeParams);
         closeButton.setOnClickListener(v -> stopSelf());
 
+        toolsPanel.setVisibility(expanded ? View.VISIBLE : View.GONE);
+        closeButton.setVisibility(expanded ? View.VISIBLE : View.GONE);
+
         collapseButton.setOnClickListener(v -> {
-            boolean show = toolsPanel.getVisibility() != View.VISIBLE;
-            toolsPanel.setVisibility(show ? View.VISIBLE : View.GONE);
-            closeButton.setVisibility(show ? View.VISIBLE : View.GONE);
-            collapseButton.setText(show ? "−" : "+");
+            expanded = !expanded;
+            toolsPanel.setVisibility(expanded ? View.VISIBLE : View.GONE);
+            closeButton.setVisibility(expanded ? View.VISIBLE : View.GONE);
+            collapseButton.setText(expanded ? "−" : "+");
+            collapseButton.setContentDescription(
+                    expanded ? "Collapse toolbox" : "Expand toolbox");
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                    .putBoolean("expanded", expanded)
+                    .apply();
         });
 
         params = new LayoutParams(
@@ -259,12 +292,17 @@ public class OverlayService extends Service {
                 LayoutParams.FLAG_NOT_FOCUSABLE | LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.START;
-        params.x = dp(16);
-        params.y = dp(120);
 
-        header.setOnTouchListener(new View.OnTouchListener() {
-            private int initialX, initialY;
-            private float touchX, touchY;
+        android.content.SharedPreferences preferences =
+                getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        params.x = Math.max(0, preferences.getInt("x", dp(16)));
+        params.y = Math.max(0, preferences.getInt("y", dp(120)));
+
+        title.setOnTouchListener(new View.OnTouchListener() {
+            private int initialX;
+            private int initialY;
+            private float touchX;
+            private float touchY;
             private boolean moved;
 
             @Override
@@ -277,19 +315,35 @@ public class OverlayService extends Service {
                         touchY = event.getRawY();
                         moved = false;
                         return true;
+
                     case MotionEvent.ACTION_MOVE:
                         float dx = event.getRawX() - touchX;
                         float dy = event.getRawY() - touchY;
                         if (Math.abs(dx) > dp(4) || Math.abs(dy) > dp(4)) moved = true;
-                        if (moved) {
-                            params.x = initialX + (int) dx;
-                            params.y = initialY + (int) dy;
-                            if (floatingView != null) {
+                        if (moved && floatingView != null) {
+                            int screenWidth = getResources().getDisplayMetrics().widthPixels;
+                            int screenHeight = getResources().getDisplayMetrics().heightPixels;
+                            int viewWidth = toolboxCard.getWidth() > 0
+                                    ? toolboxCard.getWidth() : dp(300);
+                            int viewHeight = toolboxCard.getHeight() > 0
+                                    ? toolboxCard.getHeight() : dp(420);
+
+                            int maxX = Math.max(0, screenWidth - viewWidth);
+                            int maxY = Math.max(0, screenHeight - viewHeight);
+                            params.x = Math.max(0, Math.min(maxX, initialX + (int) dx));
+                            params.y = Math.max(0, Math.min(maxY, initialY + (int) dy));
+
+                            try {
                                 windowManager.updateViewLayout(floatingView, params);
+                            } catch (IllegalArgumentException | WindowManager.BadTokenException ignored) {
+                                // The system may remove the overlay while it is being moved.
                             }
                         }
                         return true;
+
                     case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        saveOverlayPosition();
                         return true;
                 }
                 return false;
@@ -305,6 +359,30 @@ public class OverlayService extends Service {
             toolboxCard = null;
             stopSelf();
         }
+    }
+
+    private void saveOverlayPosition() {
+        if (params == null) return;
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                .putInt("x", params.x)
+                .putInt("y", params.y)
+                .apply();
+    }
+
+    private void updateCounterDisplay() {
+        if (counterText != null) counterText.setText("Count: " + counter);
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                .putInt("counter", counter)
+                .apply();
+    }
+
+    private String formatElapsed(long elapsedMillis) {
+        long totalSeconds = Math.max(0L, elapsedMillis / 1000L);
+        long hours = totalSeconds / 3600L;
+        long minutes = (totalSeconds / 60L) % 60L;
+        long seconds = totalSeconds % 60L;
+        return String.format(Locale.getDefault(), "%02d:%02d:%02d",
+                hours, minutes, seconds);
     }
 
     private CommandScriptEngine.Host createHost(CommandEffects effects) {
@@ -326,20 +404,22 @@ public class OverlayService extends Service {
                     effects.color = Color.parseColor(color);
                     applyScriptEffects();
                 } catch (IllegalArgumentException error) {
-                    throw new IllegalArgumentException(
-                            "Use a colour such as #263F70.");
+                    throw new IllegalArgumentException("Use a colour such as #263F70.");
                 }
             }
 
             @Override
             public void setOpacity(double opacity) {
+                if (Double.isNaN(opacity) || Double.isInfinite(opacity)) {
+                    throw new IllegalArgumentException("Opacity must be a number from 0.15 to 1.0.");
+                }
                 effects.opacity = (float) Math.max(0.15, Math.min(1.0, opacity));
                 applyScriptEffects();
             }
 
             @Override
             public void addButton(String label, Runnable action) {
-                if (effects.buttons.size() >= 8) {
+                if (effects.buttons.size() >= MAX_BUTTONS_PER_COMMAND) {
                     toast("A command can add up to 8 buttons.");
                     return;
                 }
@@ -357,7 +437,7 @@ public class OverlayService extends Service {
             public void reset() {
                 effects.text = null;
                 effects.color = null;
-                effects.opacity = 1.0f;
+                effects.opacity = null;
                 effects.buttons.clear();
                 applyScriptEffects();
             }
@@ -434,12 +514,16 @@ public class OverlayService extends Service {
         float opacity = 1.0f;
         List<CustomButton> buttons = new ArrayList<>();
 
+        // Later enabled commands override earlier style values; buttons are combined.
         for (CommandRuntime runtime : commandRuntimes.values()) {
             if (runtime.effects == null) continue;
             if (runtime.effects.text != null) text = runtime.effects.text;
             if (runtime.effects.color != null) color = runtime.effects.color;
             if (runtime.effects.opacity != null) opacity = runtime.effects.opacity;
-            buttons.addAll(runtime.effects.buttons);
+            for (CustomButton button : runtime.effects.buttons) {
+                if (buttons.size() >= MAX_VISIBLE_CUSTOM_BUTTONS) break;
+                buttons.add(button);
+            }
         }
 
         if (scriptStatusText != null) scriptStatusText.setText(text);
@@ -466,14 +550,16 @@ public class OverlayService extends Service {
 
     private void toggleTimer() {
         if (timerRunning) {
-            elapsedBeforeStart += System.currentTimeMillis() - startedAt;
+            elapsedBeforeStart += SystemClock.elapsedRealtime() - startedAt;
             timerRunning = false;
             handler.removeCallbacks(timerTick);
             timerButton.setText("Start");
+            timerText.setText(formatElapsed(elapsedBeforeStart));
         } else {
-            startedAt = System.currentTimeMillis();
+            startedAt = SystemClock.elapsedRealtime();
             timerRunning = true;
             timerButton.setText("Pause");
+            handler.removeCallbacks(timerTick);
             handler.post(timerTick);
         }
     }
@@ -483,7 +569,7 @@ public class OverlayService extends Service {
         handler.removeCallbacks(timerTick);
         elapsedBeforeStart = 0L;
         startedAt = 0L;
-        if (timerText != null) timerText.setText("00:00");
+        if (timerText != null) timerText.setText("00:00:00");
         if (timerButton != null) timerButton.setText("Start");
     }
 
@@ -492,12 +578,13 @@ public class OverlayService extends Service {
         destroying = true;
         handler.removeCallbacks(timerTick);
         timerRunning = false;
+        saveOverlayPosition();
 
         for (CommandRuntime runtime : commandRuntimes.values()) {
             try {
                 if (runtime.session != null) runtime.session.disable();
             } catch (Exception ignored) {
-                // Service shutdown must continue even if a user's command fails.
+                // Service shutdown must continue if a saved script has an error.
             }
         }
         commandRuntimes.clear();
