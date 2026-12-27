@@ -44,6 +44,8 @@ public class OverlayService extends Service {
             "com.example.overlaystudio.SYNC_COMMANDS";
     public static final String ACTION_SCREEN_ANALYSIS_STATUS =
             "com.example.overlaystudio.SCREEN_ANALYSIS_STATUS";
+    public static final String ACTION_GEOMETRY_DASH_LEVEL_CHANGED =
+            "com.example.overlaystudio.GEOMETRY_DASH_LEVEL_CHANGED";
     public static final String EXTRA_ANALYSIS_STATUS = "analysis_status";
 
     private static final String CHANNEL_ID = "overlay_studio_channel";
@@ -155,6 +157,11 @@ public class OverlayService extends Service {
     private final BroadcastReceiver screenAnalysisReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
+            if (ACTION_GEOMETRY_DASH_LEVEL_CHANGED.equals(intent.getAction())) {
+                configureGeometryDashRhythmBar();
+                updateGeometryDashRhythmBar();
+                return;
+            }
             if (!ACTION_SCREEN_ANALYSIS_STATUS.equals(intent.getAction())) return;
             String status = intent.getStringExtra(EXTRA_ANALYSIS_STATUS);
             if (screenAnalysisText != null && status != null) {
@@ -168,6 +175,7 @@ public class OverlayService extends Service {
         super.onCreate();
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
         IntentFilter analysisFilter = new IntentFilter(ACTION_SCREEN_ANALYSIS_STATUS);
+        analysisFilter.addAction(ACTION_GEOMETRY_DASH_LEVEL_CHANGED);
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(screenAnalysisReceiver, analysisFilter, Context.RECEIVER_NOT_EXPORTED);
         } else {
