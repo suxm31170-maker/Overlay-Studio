@@ -406,6 +406,34 @@ public final class OfficialLevelLibrary {
         }
     }
 
+
+    /**
+     * Returns the cached guide-relevant objects in ascending X order.
+     * Empty result means the level is not imported or its cache is unreadable.
+     */
+    public static JSONArray getLevelEventSequence(Context context, int levelId) {
+        File cacheFile = new File(context.getFilesDir(), CACHE_NAME);
+        if (!cacheFile.isFile()) return new JSONArray();
+
+        try (GZIPInputStream gzip = new GZIPInputStream(new FileInputStream(cacheFile))) {
+            byte[] bytes = readBounded(gzip, MAX_DECOMPRESSED_LEVEL_BYTES);
+            JSONObject cache = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
+            JSONArray levels = cache.optJSONArray("levels");
+            if (levels == null) return new JSONArray();
+
+            for (int i = 0; i < levels.length(); i++) {
+                JSONObject level = levels.optJSONObject(i);
+                if (level != null && level.optInt("id", -1) == levelId) {
+                    JSONArray events = level.optJSONArray("eventSequence");
+                    return events == null ? new JSONArray() : events;
+                }
+            }
+        } catch (Exception ignored) {
+            // A corrupt cache is treated as unavailable; import can be run again.
+        }
+        return new JSONArray();
+    }
+
     public static Summary getSummary(Context context) {
         File cacheFile = new File(context.getFilesDir(), CACHE_NAME);
         if (!cacheFile.isFile()) return null;

@@ -104,9 +104,10 @@ public class ScreenAnalyzerActivity extends Activity {
                 runOnUiThread(() -> {
                     importOfficialLevelsButton.setEnabled(true);
                     importOfficialLevelsButton.setText("Import official levels from installed game");
-                    officialLevelsStatus.setText(result.success
-                            ? result.message + " " + result.levelsImported + " levels, "
-                                    + result.totalObjects + " objects."
+                    OfficialLevelLibrary.Summary importedSummary =
+                            result.success ? OfficialLevelLibrary.getSummary(this) : null;
+                    officialLevelsStatus.setText(importedSummary != null
+                            ? importedSummary.toDisplayString()
                             : result.message);
                     officialLevelsStatus.setTextColor(result.success
                             ? 0xFF187447 : 0xFF9B3A32);
