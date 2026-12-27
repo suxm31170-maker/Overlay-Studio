@@ -1,0 +1,65 @@
+package com.example.overlaystudio;
+
+import org.junit.Test;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+public class GeometryDashScrollTrackerTest {
+    private int[] pattern(int width, int height, int offset) {
+        int[] pixels = new int[width * height];
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                int sourceX = Math.floorMod(x + offset, width);
+                int value = ((sourceX * 37 + y * 19 + (sourceX * y * 3)) & 1) == 0
+                        ? 0xFFEEEEEE : 0xFF101010;
+                pixels[y * width + x] = value;
+            }
+        }
+        return pixels;
+    }
+
+    @Test
+    public void firstFrameOnlyInitializesTracker() {
+        GeometryDashScrollTracker tracker = new GeometryDashScrollTracker();
+        GeometryDashScrollTracker.Result result = tracker.observe(pattern(100, 60, 0), 100, 60);
+
+        assertFalse(result.reliable);
+        assertEquals(0, tracker.getAccumulatedShiftPixels());
+    }
+
+    @Test
+    public void detectsHorizontalTranslationAcrossFrames() {
+        GeometryDashScrollTracker tracker = new GeometryDashScrollTracker();
+        tracker.observe(pattern(100, 60, 0), 100, 60);
+        GeometryDashScrollTracker.Result result =
+                tracker.observe(pattern(100, 60, 5), 100, 60);
+
+        assertTrue(result.reliable);
+        assertEquals(-5, result.shiftPixels);
+        assertEquals(-5, tracker.getAccumulatedShiftPixels());
+    }
+
+    @Test
+    public void staticFrameDoesNotInventMovement() {
+        GeometryDashScrollTracker tracker = new GeometryDashScrollTracker();
+        int[] still = pattern(100, 60, 0);
+        tracker.observe(still, 100, 60);
+        GeometryDashScrollTracker.Result result = tracker.observe(still, 100, 60);
+
+        assertFalse(result.reliable);
+        assertEquals(0, tracker.getAccumulatedShiftPixels());
+    }
+
+    @Test
+    public void resetClearsAccumulatedMotion() {
+        GeometryDashScrollTracker tracker = new GeometryDashScrollTracker();
+        tracker.observe(pattern(100, 60, 0), 100, 60);
+        tracker.observe(pattern(100, 60, 4), 100, 60);
+        tracker.reset();
+
+        assertEquals(0, tracker.getAccumulatedShiftPixels());
+        assertFalse(tracker.observe(pattern(100, 60, 0), 100, 60).reliable);
+    }
+}
