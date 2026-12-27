@@ -54,11 +54,10 @@ public class OfficialLevelLibraryTest {
         try (GZIPOutputStream gzip = new GZIPOutputStream(bytes)) {
             gzip.write(raw.getBytes(StandardCharsets.UTF_8));
         }
-        byte[] gzipBytes = bytes.toByteArray();
-        // Official level strings restore to a gzip header whose XFL byte is 2.
-        gzipBytes[8] = 2;
-        String full = Base64.getUrlEncoder().withoutPadding().encodeToString(gzipBytes);
-        assertTrue(full.startsWith("H4sIAAAAAAAAC"));
+        // The app restores the game's fixed 13-character prefix. The remainder
+        // of the header contains an OS marker that GZIP readers are required to ignore.
+        String full = Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(bytes.toByteArray());
         return full.substring(13);
     }
 }
