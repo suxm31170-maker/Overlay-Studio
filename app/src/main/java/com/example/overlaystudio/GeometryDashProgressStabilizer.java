@@ -20,7 +20,7 @@ public final class GeometryDashProgressStabilizer {
      * Returns the stable percentage after considering this OCR reading.
      * Invalid readings leave the current estimate unchanged.
      */
-    public int observe(int percent, long nowMs, long staleAfterMs) {
+    public synchronized int observe(int percent, long nowMs, long staleAfterMs) {
         if (percent < 0 || percent > 100 || nowMs < 0) return currentPercent;
 
         boolean stale = currentPercent < 0 || lastAcceptedAt <= 0
@@ -50,11 +50,11 @@ public final class GeometryDashProgressStabilizer {
         return currentPercent;
     }
 
-    public long getLastAcceptedAt() {
+    public synchronized long getLastAcceptedAt() {
         return lastAcceptedAt;
     }
 
-    public void reset() {
+    public synchronized void reset() {
         currentPercent = -1;
         lastAcceptedAt = 0L;
         clearPendingReset();
