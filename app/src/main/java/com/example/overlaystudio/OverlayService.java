@@ -65,6 +65,7 @@ public class OverlayService extends Service {
     private TextView scriptStatusText;
     private TextView screenAnalysisText;
     private GeometryDashRhythmBarView geometryDashRhythmBarView;
+    private TextView geometryDashRhythmTitle;
     private TextView geometryDashRhythmStatus;
     private float rhythmLevelStartX;
     private float rhythmLevelEndX;
@@ -211,7 +212,12 @@ public class OverlayService extends Service {
         }
 
         if (floatingView == null) showFloatingToolbox();
+        else if (toolsPanel != null) addGeometryDashRhythmPanel(toolsPanel);
         if (floatingView != null) syncEnabledCommands();
+        if (geometryDashRhythmBarView != null) {
+            handler.removeCallbacks(rhythmProgressTick);
+            handler.post(rhythmProgressTick);
+        }
         return START_NOT_STICKY;
     }
 
@@ -471,32 +477,55 @@ public class OverlayService extends Service {
 
         JSONArray events = OfficialLevelLibrary.getLevelEventSequence(this, levelId);
         float[] bounds = OfficialLevelLibrary.getLevelXBounds(this, levelId);
-        if (events.length() == 0 || bounds == null || bounds.length < 2) return;
+        if (events.length() == 0 || bounds == null || bounds.length < 2) {
+            if (geometryDashRhythmBarView == null) {
+                geometryDashRhythmStatus = makeText(
+                        "Import official levels to enable the rhythm bar.", 11, Color.WHITE);
+                geometryDashRhythmStatus.setPadding(0, dp(8), 0, dp(4));
+                panel.addView(geometryDashRhythmStatus);
+            } else {
+                geometryDashRhythmBarView.setEvents(new JSONArray());
+                geometryDashRhythmBarView.setEmptyMessage(
+                        "Import official level data to enable this track.");
+                if (geometryDashRhythmStatus != null) {
+                    geometryDashRhythmStatus.setText(
+                            "Import official levels to enable the rhythm bar.");
+                }
+            }
+            return;
+        }
 
-        rhythmLevelStartX = Math.min(0f, bounds[0]);
-        rhythmLevelEndX = bounds[1];
-        if (!Float.isFinite(rhythmLevelStartX) || !Float.isFinite(rhythmLevelEndX)
-                || rhythmLevelEndX <= rhythmLevelStartX) return;
+        float startX = Math.min(0f, bounds[0]);
+        float endX = bounds[1];
+        if (!Float.isFinite(startX) || !Float.isFinite(endX) || endX <= startX) return;
 
-        TextView title = makeText(
-                "GEOMETRY DASH • " + OfficialLevelLibrary.getClassicLevelName(levelId),
-                11, Color.LTGRAY);
-        title.setTypeface(null, android.graphics.Typeface.BOLD);
-        title.setPadding(0, dp(10), 0, dp(3));
-        panel.addView(title);
+        if (geometryDashRhythmBarView == null) {
+            geometryDashRhythmTitle = makeText("", 11, Color.LTGRAY);
+            geometryDashRhythmTitle.setTypeface(null, android.graphics.Typeface.BOLD);
+            geometryDashRhythmTitle.setPadding(0, dp(10), 0, dp(3));
+            panel.addView(geometryDashRhythmTitle);
 
-        geometryDashRhythmBarView = new GeometryDashRhythmBarView(this);
+            geometryDashRhythmBarView = new GeometryDashRhythmBarView(this);
+            geometryDashRhythmBarView.setWorldUnitsPerWidth(360f);
+            panel.addView(geometryDashRhythmBarView, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(92)));
+
+            geometryDashRhythmStatus = makeText(
+                    "Waiting for Geometry Dash progress...", 11, Color.WHITE);
+            geometryDashRhythmStatus.setPadding(0, dp(3), 0, dp(4));
+            panel.addView(geometryDashRhythmStatus);
+        }
+
+        geometryDashRhythmTitle.setText(
+                "GEOMETRY DASH • " + OfficialLevelLibrary.getClassicLevelName(levelId));
         geometryDashRhythmBarView.setEvents(events);
-        geometryDashRhythmBarView.setWorldUnitsPerWidth(360f);
-        geometryDashRhythmBarView.setProgressX(rhythmLevelStartX);
         geometryDashRhythmBarView.setEmptyMessage("Waiting for detected level progress");
-        panel.addView(geometryDashRhythmBarView, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(92)));
-
-        geometryDashRhythmStatus = makeText("Waiting for Geometry Dash progress...", 11,
-                Color.WHITE);
-        geometryDashRhythmStatus.setPadding(0, dp(3), 0, dp(4));
-        panel.addView(geometryDashRhythmStatus);
+        rhythmLevelStartX = startX;
+        rhythmLevelEndX = endX;
+        geometryDashRhythmBarView.setProgressX(rhythmLevelStartX);
+        if (geometryDashRhythmStatus != null) {
+            geometryDashRhythmStatus.setText("Waiting for Geometry Dash progress...");
+        }
     }
 
     private void updateGeometryDashRhythmBar() {
