@@ -399,14 +399,15 @@ public class ScreenCaptureService extends Service {
                         TextRecognizerOptions.DEFAULT_OPTIONS);
             }
 
-            percentageTextRecognizer.process(InputImage.fromBitmap(crop, 0))
+            final Bitmap ocrBitmap = crop;
+            percentageTextRecognizer.process(InputImage.fromBitmap(ocrBitmap, 0))
                     .addOnSuccessListener(result -> {
                         int percent = GeometryDashPercentageReader.parsePercent(result.getText());
                         postPercentageOcrResult(percent);
                     })
                     .addOnFailureListener(error -> postPercentageOcrResult(-1))
                     .addOnCompleteListener(task -> {
-                        if (!crop.isRecycled()) crop.recycle();
+                        if (!ocrBitmap.isRecycled()) ocrBitmap.recycle();
                     });
         } catch (Exception error) {
             percentageOcrInFlight.set(false);
