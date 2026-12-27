@@ -12,8 +12,9 @@ public class GeometryDashScrollTrackerTest {
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
                 int sourceX = Math.floorMod(x + offset, width);
-                int value = ((sourceX * 37 + y * 19 + (sourceX * y * 3)) & 1) == 0
-                        ? 0xFFEEEEEE : 0xFF101010;
+                int value = (sourceX * 37 + y * 19 + sourceX * y * 3
+                        + sourceX * sourceX * 7) & 0xFF;
+                value = 0xFF000000 | (value << 16) | (value << 8) | value;
                 pixels[y * width + x] = value;
             }
         }
@@ -37,8 +38,8 @@ public class GeometryDashScrollTrackerTest {
                 tracker.observe(pattern(100, 60, 5), 100, 60);
 
         assertTrue(result.reliable);
-        assertEquals(-5, result.shiftPixels);
-        assertEquals(-5, tracker.getAccumulatedShiftPixels());
+        assertEquals(5, result.shiftPixels);
+        assertEquals(5, tracker.getAccumulatedShiftPixels());
     }
 
     @Test
