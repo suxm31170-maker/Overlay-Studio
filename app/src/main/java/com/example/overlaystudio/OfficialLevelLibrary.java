@@ -461,6 +461,50 @@ public final class OfficialLevelLibrary {
         return new JSONArray();
     }
 
+    /**
+     * Returns the minimum and maximum X coordinates of every imported object in a level.
+     * Null means that level bounds are unavailable in the local cache.
+     */
+    public static float[] getLevelXBounds(Context context, int levelId) {
+        if (context == null || levelId < 1 || levelId > LEVEL_NAMES.length) return null;
+        File cacheFile = new File(context.getFilesDir(), CACHE_NAME);
+        if (!cacheFile.isFile()) return null;
+
+        try (GZIPInputStream gzip = new GZIPInputStream(new FileInputStream(cacheFile))) {
+            byte[] bytes = readBounded(gzip, MAX_DECOMPRESSED_LEVEL_BYTES);
+            JSONObject cache = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
+            JSONArray levels = cache.optJSONArray("levels");
+            if (levels == null) return null;
+
+            for (int i = 0; i < levels.length(); i++) {
+                JSONObject level = levels.optJSONObject(i);
+                if (level == null || level.optInt("id", -1) != levelId) continue;
+
+                JSONArray objects = level.optJSONArray("objects");
+                if (objects == null || objects.length() == 0) return null;
+
+                float minimumX = Float.POSITIVE_INFINITY;
+                float maximumX = Float.NEGATIVE_INFINITY;
+                for (int j = 0; j < objects.length(); j++) {
+                    JSONObject object = objects.optJSONObject(j);
+                    if (object == null) continue;
+                    double value = object.optDouble("x", Double.NaN);
+                    if (!Double.isFinite(value) || value < -1000000d
+                            || value > 100000000d) continue;
+                    minimumX = Math.min(minimumX, (float) value);
+                    maximumX = Math.max(maximumX, (float) value);
+                }
+
+                if (!Float.isFinite(minimumX) || !Float.isFinite(maximumX)
+                        || maximumX <= minimumX) return null;
+                return new float[]{minimumX, maximumX};
+            }
+        } catch (Exception ignored) {
+            // A missing or unreadable cache is reported as unavailable.
+        }
+        return null;
+    }
+
     public static Summary getSummary(Context context) {
         File cacheFile = new File(context.getFilesDir(), CACHE_NAME);
         if (!cacheFile.isFile()) return null;
