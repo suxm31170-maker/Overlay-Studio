@@ -25,6 +25,19 @@ public final class GeometryDashRhythmTrack {
         return hitLineX + (cueX - progressX) * pixelsPerWorldUnit;
     }
 
+    /**
+     * Maps Geometry Dash's visible completion percentage to the imported level X range.
+     * The result is approximate until the HUD percentage detector is calibrated on-device.
+     */
+    public static float progressXFromPercent(float percent, float levelStartX, float levelEndX) {
+        if (!Float.isFinite(percent) || !Float.isFinite(levelStartX)
+                || !Float.isFinite(levelEndX) || levelEndX <= levelStartX) {
+            return Float.NaN;
+        }
+        float safePercent = Math.max(0f, Math.min(100f, percent));
+        return levelStartX + (levelEndX - levelStartX) * (safePercent / 100f);
+    }
+
     public static float progressAt(int seekProgress, int seekMaximum,
                                    float minimumX, float maximumX) {
         if (!Float.isFinite(minimumX) || !Float.isFinite(maximumX)) return 0f;
