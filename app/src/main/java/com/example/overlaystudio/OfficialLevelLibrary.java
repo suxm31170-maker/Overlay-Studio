@@ -22,6 +22,8 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
@@ -33,7 +35,8 @@ public final class OfficialLevelLibrary {
 
     public static final String GAME_PACKAGE = "com.robtopx.geometryjump";
     private static final String CACHE_NAME = "official_level_data.json.gz";
-    private static final String OFFICIAL_PREFIX = "H4sIAAAAAAAAA";
+    // The official 13-character prefix restored before URL-safe Base64/GZIP decoding.
+    private static final String OFFICIAL_PREFIX = "H4sIAAAAAAAAC";
     private static final int MAX_PLIST_BYTES = 80 * 1024 * 1024;
     private static final int MAX_DECOMPRESSED_LEVEL_BYTES = 64 * 1024 * 1024;
 
@@ -63,15 +66,28 @@ public final class OfficialLevelLibrary {
     public static final class Summary {
         public final int levelsImported;
         public final int totalObjects;
+        public final int hazards;
+        public final int orbs;
+        public final int pads;
+        public final int portals;
 
-        Summary(int levelsImported, int totalObjects) {
+        Summary(int levelsImported, int totalObjects, int hazards,
+                int orbs, int pads, int portals) {
             this.levelsImported = levelsImported;
             this.totalObjects = totalObjects;
+            this.hazards = hazards;
+            this.orbs = orbs;
+            this.pads = pads;
+            this.portals = portals;
         }
 
         public String toDisplayString() {
-            return levelsImported + "/22 classic levels imported • "
-                    + totalObjects + " objects indexed";
+            return levelsImported + "/22 classic levels • "
+                    + totalObjects + " objects • "
+                    + hazards + " hazards • "
+                    + orbs + " orbs • "
+                    + pads + " pads • "
+                    + portals + " portals";
         }
     }
 
@@ -79,11 +95,13 @@ public final class OfficialLevelLibrary {
         public final int id;
         public final float x;
         public final float y;
+        public final GeometryDashObjectCatalog.Classification classification;
 
         LevelObject(int id, float x, float y) {
             this.id = id;
             this.x = x;
             this.y = y;
+            this.classification = GeometryDashObjectCatalog.classify(id);
         }
     }
 
@@ -198,6 +216,10 @@ public final class OfficialLevelLibrary {
             NSDictionary dictionary = (NSDictionary) parsed;
             JSONArray levels = new JSONArray();
             int totalObjects = 0;
+            int totalHazards = 0;
+            int totalOrbs = 0;
+            int totalPads = 0;
+            int totalPortals = 0;
 
             for (int id = 1; id <= LEVEL_NAMES.length; id++) {
                 NSObject entry = dictionary.get(Integer.toString(id));
@@ -224,24 +246,77 @@ public final class OfficialLevelLibrary {
                 levelJson.put("id", level.id);
                 levelJson.put("name", level.name);
                 JSONArray objectsJson = new JSONArray();
+                JSONArray eventSequence = new JSONArray();
+                int levelHazards = 0;
+                int levelOrbs = 0;
+                int levelPads = 0;
+                int levelPortals = 0;
 
-                for (LevelObject object : level.objects) {
+                List<LevelObject> sortedObjects = new ArrayList<>(level.objects);
+                Collections.sort(sortedObjects, Comparator.comparingDouble(object -> object.x));
+
+                for (LevelObject object : sortedObjects) {
                     JSONObject objectJson = new JSONObject();
                     objectJson.put("id", object.id);
                     objectJson.put("x", object.x);
                     objectJson.put("y", object.y);
+                    objectJson.put("category", object.classification.category);
+                    objectJson.put("label", object.classification.label);
+                    objectJson.put("guideAction", object.classification.guideAction);
+                    objectJson.put("guideRelevant", object.classification.guideRelevant);
                     objectsJson.put(objectJson);
+
+                    String category = object.classification.category;
+                    if ("SPIKE".equals(category) || "SAW".equals(category)) {
+                        levelHazards++;
+                    } else if (category.endsWith("_ORB")) {
+                        levelOrbs++;
+                    } else if (category.endsWith("_PAD")) {
+                        levelPads++;
+                    } else if (category.endsWith("_PORTAL")
+                            || "GRAVITY_NORMAL".equals(category)
+                            || "GRAVITY_FLIP".equals(category)
+                            || "OTHER_PORTAL".equals(category)
+                            || category.startsWith("SPEED_")) {
+                        levelPortals++;
+                    }
+
+                    if (object.classification.guideRelevant) {
+                        JSONObject event = new JSONObject();
+                        event.put("id", object.id);
+                        event.put("x", object.x);
+                        event.put("y", object.y);
+                        event.put("category", category);
+                        event.put("label", object.classification.label);
+                        event.put("action", object.classification.guideAction);
+                        eventSequence.put(event);
+                    }
                 }
+
                 levelJson.put("objects", objectsJson);
+                levelJson.put("eventSequence", eventSequence);
                 levelJson.put("objectCount", objectsJson.length());
+                levelJson.put("eventCount", eventSequence.length());
+                levelJson.put("hazards", levelHazards);
+                levelJson.put("orbs", levelOrbs);
+                levelJson.put("pads", levelPads);
+                levelJson.put("portals", levelPortals);
                 levels.put(levelJson);
                 totalObjects += level.objects.size();
+                totalHazards += levelHazards;
+                totalOrbs += levelOrbs;
+                totalPads += levelPads;
+                totalPortals += levelPortals;
             }
 
             JSONObject cache = new JSONObject();
             cache.put("formatVersion", 1);
             cache.put("classicLevelCount", levels.length());
             cache.put("totalObjects", totalObjects);
+            cache.put("hazards", totalHazards);
+            cache.put("orbs", totalOrbs);
+            cache.put("pads", totalPads);
+            cache.put("portals", totalPortals);
             cache.put("levels", levels);
             writeCache(context, cache);
 
@@ -340,7 +415,11 @@ public final class OfficialLevelLibrary {
             JSONObject cache = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
             return new Summary(
                     cache.optInt("classicLevelCount", 0),
-                    cache.optInt("totalObjects", 0));
+                    cache.optInt("totalObjects", 0),
+                    cache.optInt("hazards", 0),
+                    cache.optInt("orbs", 0),
+                    cache.optInt("pads", 0),
+                    cache.optInt("portals", 0));
         } catch (Exception ignored) {
             return null;
         }

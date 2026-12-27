@@ -91,3 +91,13 @@ Game-specific analysis is a separate development stage:
 - Wild Rift: inspect the minimap, visible player/enemy markers and objective-state cues.
 
 Screen capture requires the Android media-projection foreground service permission and explicit user consent for each session. The notification provides a Stop action. Overlay permission is separate and is needed only to display the floating analysis status over the game.
+
+
+### Official level object classification
+
+After import, Overlay Studio classifies known object IDs as spikes, saws, jump orbs, automatic pads, gravity/mode/size portals, speed portals, coins, solid blocks, pit markers or decoration. Unknown IDs stay explicitly unclassified. Objects are sorted by X coordinate and each level stores a guide-relevant event sequence. This sequence is an object map, not a finished click-timing solution.
+
+Object categories are based on the RobTop Geometry Dash web-build object table as catalogued in Fleming Dash's object reference:
+https://github.com/TitusFleming/tito-personal-website/blob/0b47485ea79934515703eb785cb633aaecabb3e4/app/projects/fleming-dash/levels/gd-objects.json
+
+The importer restores the documented 13-character GZIP/Base64 prefix H4sIAAAAAAAAC.

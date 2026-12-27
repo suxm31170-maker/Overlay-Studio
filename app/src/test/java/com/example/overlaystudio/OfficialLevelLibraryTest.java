@@ -54,8 +54,11 @@ public class OfficialLevelLibraryTest {
         try (GZIPOutputStream gzip = new GZIPOutputStream(bytes)) {
             gzip.write(raw.getBytes(StandardCharsets.UTF_8));
         }
-        String full = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes.toByteArray());
-        assertTrue(full.startsWith("H4sIA"));
+        byte[] gzipBytes = bytes.toByteArray();
+        // Official level strings restore to a gzip header whose XFL byte is 2.
+        gzipBytes[8] = 2;
+        String full = Base64.getUrlEncoder().withoutPadding().encodeToString(gzipBytes);
+        assertTrue(full.startsWith("H4sIAAAAAAAAC"));
         return full.substring(13);
     }
 }
