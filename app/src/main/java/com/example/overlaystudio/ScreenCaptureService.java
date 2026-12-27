@@ -65,6 +65,7 @@ public class ScreenCaptureService extends Service {
     private int framesInInterval;
     private int framesPerSecond;
     private ScreenFrameAnalyzer.Metrics latestMetrics;
+    private String latestObstacleSummary = "Geometry Dash: waiting for scan";
     private boolean resourcesReleased = true;
 
     @Override
@@ -257,6 +258,12 @@ public class ScreenCaptureService extends Service {
                     * (image.getHeight() / (float) image.getWidth())));
             int[] pixels = copySample(image, sampleWidth, sampleHeight);
             latestMetrics = ScreenFrameAnalyzer.analyze(pixels, sampleWidth, sampleHeight);
+            if (PROFILE_GEOMETRY_DASH.equals(profile)) {
+                GeometryDashObstacleDetector.Result obstacleResult =
+                        GeometryDashObstacleDetector.detect(pixels, sampleWidth, sampleHeight);
+                latestObstacleSummary =
+                        GeometryDashObstacleDetector.formatSummary(obstacleResult);
+            }
             framesInInterval++;
 
             if (now - lastStatusAt >= 1000L) {
@@ -329,6 +336,9 @@ public class ScreenCaptureService extends Service {
                 latestMetrics.height,
                 latestMetrics.averageLuminance,
                 latestMetrics.contrast);
+        if (PROFILE_GEOMETRY_DASH.equals(profile)) {
+            status = status + " • " + latestObstacleSummary;
+        }
         publishStatus(status);
     }
 
