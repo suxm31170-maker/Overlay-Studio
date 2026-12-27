@@ -81,6 +81,11 @@ public class MainActivity extends Activity {
         layout.addView(permissionButton);
         permissionButton.setOnClickListener(v -> openOverlayPermission());
 
+        Button restrictedSettingsButton = new Button(this);
+        restrictedSettingsButton.setText("Fix Android's blocked overlay permission");
+        layout.addView(restrictedSettingsButton);
+        restrictedSettingsButton.setOnClickListener(v -> showRestrictedSettingsHelp());
+
         Button showButton = new Button(this);
         showButton.setText("Show floating toolbox");
         layout.addView(showButton);
@@ -162,6 +167,29 @@ public class MainActivity extends Activity {
                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                 Uri.parse("package:" + getPackageName()));
         startActivity(intent);
+    }
+
+    private void showRestrictedSettingsHelp() {
+        new AlertDialog.Builder(this)
+                .setTitle("Android blocked overlay access")
+                .setMessage(
+                        "Because Overlay Studio was installed from an APK, Android may block " +
+                        "the Display over other apps permission until you approve restricted " +
+                        "settings.\n\n" +
+                        "1. Open App info.\n" +
+                        "2. Tap the three-dot menu in the top-right.\n" +
+                        "3. Choose Allow restricted settings.\n" +
+                        "4. Return here and tap Enable overlay permission.\n" +
+                        "5. Turn on Allow display over other apps."
+                )
+                .setPositiveButton("Open app info", (dialog, which) -> {
+                    Intent intent = new Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:" + getPackageName()));
+                    startActivity(intent);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     private void updateStatus() {
