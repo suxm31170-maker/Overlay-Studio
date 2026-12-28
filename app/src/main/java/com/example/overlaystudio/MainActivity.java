@@ -50,7 +50,8 @@ public class MainActivity extends Activity {
 
         TextView description = new TextView(this);
         description.setText(
-                "Your floating toolbox, stopwatch, counter and custom JavaScript commands."
+                "Geometry Dash rhythm bar and saved JavaScript commands. " +
+                "The floating overlay shows only the rhythm bar."
         );
         description.setTextSize(15);
         description.setTextColor(0xFF58677D);
@@ -85,19 +86,6 @@ public class MainActivity extends Activity {
         restrictedSettingsButton.setText("Fix Android's blocked overlay permission");
         layout.addView(restrictedSettingsButton);
         restrictedSettingsButton.setOnClickListener(v -> showRestrictedSettingsHelp());
-
-        Button showButton = new Button(this);
-        showButton.setText("Show floating toolbox");
-        layout.addView(showButton);
-        showButton.setOnClickListener(v -> startOverlayService());
-
-        Button hideButton = new Button(this);
-        hideButton.setText("Hide floating toolbox");
-        layout.addView(hideButton);
-        hideButton.setOnClickListener(v -> {
-            stopService(new Intent(this, OverlayService.class));
-            Toast.makeText(this, "Floating toolbox hidden.", Toast.LENGTH_SHORT).show();
-        });
 
         Button screenAnalyzerButton = new Button(this);
         screenAnalyzerButton.setText("Open Screen Analyzer");
@@ -196,8 +184,8 @@ public class MainActivity extends Activity {
         if (statusText == null) return;
         boolean enabled = Settings.canDrawOverlays(this);
         statusText.setText(enabled
-                ? "Enabled. Overlay Studio can appear over other apps."
-                : "Not enabled. Tap the button below to allow floating controls.");
+                ? "Enabled. The Geometry Dash rhythm bar can appear over other apps."
+                : "Not enabled. Allow the rhythm bar to appear over other apps.");
         statusText.setTextColor(enabled ? 0xFF187447 : 0xFF9B5B14);
     }
 
