@@ -16,12 +16,12 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Loads the bundled reference input schedule for an official classic level.
+ * Loads bundled reference button schedules for the 21 official Lite levels.
  *
- * The source schedules use Geometry Dash's 240 Hz physics tick. Tick positions
- * are mapped linearly onto the installed level's imported X bounds for this
- * first Android experiment. That mapping is approximate, not a verified
- * Android/Lite physics conversion.
+ * Schedules are expressed in Geometry Dash's 240 Hz physics ticks. This first
+ * experiment maps tick fractions linearly onto imported level X bounds. The
+ * mapping and the Windows-origin schedules are not verified against Lite on
+ * Android, so they are reference cues rather than guaranteed clear instructions.
  */
 public final class GeometryDashInputPlan {
     private static final int FIRST_LEVEL = 1;
@@ -30,6 +30,28 @@ public final class GeometryDashInputPlan {
     private static final int TAP_MAX_HOLD_TICKS = 2;
 
     private GeometryDashInputPlan() { }
+
+    static final class Cue {
+        final String type;
+        final float x;
+        final float startX;
+        final float endX;
+
+        private Cue(String type, float x, float startX, float endX) {
+            this.type = type;
+            this.x = x;
+            this.startX = startX;
+            this.endX = endX;
+        }
+
+        static Cue tap(float x) {
+            return new Cue("TAP", x, Float.NaN, Float.NaN);
+        }
+
+        static Cue hold(float startX, float endX) {
+            return new Cue("HOLD", Float.NaN, startX, endX);
+        }
+    }
 
     private static final class InputTransition {
         final long tick;
@@ -42,8 +64,8 @@ public final class GeometryDashInputPlan {
     }
 
     /**
-     * Returns cue events for a Lite level, or null when the bundled plan is
-     * missing or malformed so the caller can fall back to the object guide.
+     * Returns a JSON cue sequence for an official Lite level, or null if its
+     * bundled plan cannot be loaded so the caller can use the object-guide fallback.
      */
     public static JSONArray loadEvents(Context context, int levelId,
                                        float minimumX, float maximumX) {
@@ -67,11 +89,13 @@ public final class GeometryDashInputPlan {
         } catch (IOException error) {
             return null;
         }
-        return parsePlan(contents.toString(), levelId, minimumX, maximumX);
+
+        List<Cue> cues = parsePlan(contents.toString(), levelId, minimumX, maximumX);
+        return toJsonArray(cues);
     }
 
-    /** Package-visible for deterministic parser tests. */
-    static JSONArray parsePlan(String contents, int levelId,
+    /** Pure parser exposed to package tests without Android JSON dependencies. */
+    static List<Cue> parsePlan(String contents, int levelId,
                                float minimumX, float maximumX) {
         if (contents == null || levelId < FIRST_LEVEL || levelId > LAST_LITE_LEVEL
                 || !Float.isFinite(minimumX) || !Float.isFinite(maximumX)
@@ -94,8 +118,7 @@ public final class GeometryDashInputPlan {
             }
             if (!inSelectedLevel || !line.startsWith("input=")) continue;
 
-            String value = line.substring("input=".length());
-            String[] columns = value.split(",");
+            String[] columns = line.substring("input=".length()).split(",");
             if (columns.length != 2) return null;
             try {
                 long tick = Long.parseLong(columns[0].trim());
@@ -116,39 +139,49 @@ public final class GeometryDashInputPlan {
         long lastTick = transitions.get(transitions.size() - 1).tick;
         if (lastTick <= 0L) return null;
 
-        JSONArray events = new JSONArray();
+        List<Cue> cues = new ArrayList<>();
         long activePressTick = -1L;
-        try {
-            for (InputTransition transition : transitions) {
-                if (transition.pressed == 1) {
-                    if (activePressTick >= 0L) return null;
-                    activePressTick = transition.tick;
-                    continue;
-                }
+        for (InputTransition transition : transitions) {
+            if (transition.pressed == 1) {
+                if (activePressTick >= 0L) return null;
+                activePressTick = transition.tick;
+                continue;
+            }
 
-                if (activePressTick < 0L) continue;
-                long holdTicks = Math.max(0L, transition.tick - activePressTick);
-                float startX = mapTick(activePressTick, lastTick, minimumX, maximumX);
+            if (activePressTick < 0L) continue;
+            long holdTicks = Math.max(0L, transition.tick - activePressTick);
+            float startX = mapTick(activePressTick, lastTick, minimumX, maximumX);
+            if (holdTicks <= TAP_MAX_HOLD_TICKS) {
+                cues.add(Cue.tap(startX));
+            } else {
+                float endX = mapTick(transition.tick, lastTick, minimumX, maximumX);
+                cues.add(Cue.hold(startX, endX));
+            }
+            activePressTick = -1L;
+        }
+
+        return cues.isEmpty() || activePressTick >= 0L ? null : cues;
+    }
+
+    private static JSONArray toJsonArray(List<Cue> cues) {
+        if (cues == null || cues.isEmpty()) return null;
+        JSONArray events = new JSONArray();
+        try {
+            for (Cue cue : cues) {
                 JSONObject event = new JSONObject();
-                if (holdTicks <= TAP_MAX_HOLD_TICKS) {
-                    event.put("cueType", "TAP");
-                    event.put("x", startX);
+                event.put("cueType", cue.type);
+                if ("TAP".equals(cue.type)) {
+                    event.put("x", cue.x);
                 } else {
-                    float endX = mapTick(transition.tick, lastTick, minimumX, maximumX);
-                    event.put("cueType", "HOLD");
-                    event.put("startX", startX);
-                    event.put("endX", endX);
+                    event.put("startX", cue.startX);
+                    event.put("endX", cue.endX);
                 }
-                event.put("pressTick", activePressTick);
-                event.put("releaseTick", transition.tick);
                 events.put(event);
-                activePressTick = -1L;
             }
         } catch (JSONException error) {
             return null;
         }
-
-        return events.length() > 0 ? events : null;
+        return events;
     }
 
     private static float mapTick(long tick, long lastTick,

@@ -31,7 +31,8 @@ public final class GeometryDashRhythmBarView extends View {
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
-    private final List<Float> spikePositions = new ArrayList<>();\n    private final List<Float> planTapPositions = new ArrayList<>();
+    private final List<Float> spikePositions = new ArrayList<>();
+    private final List<Float> planTapPositions = new ArrayList<>();
     private final List<HoldInterval> holdIntervals = new ArrayList<>();
 
     /** A scheduled hold: press at startX and release at endX. */
@@ -77,6 +78,7 @@ public final class GeometryDashRhythmBarView extends View {
     /** Loads tap points and explicit press-to-release intervals from the level cue sequence. */
     public void setLevelPattern(JSONArray events, float minimumX, float maximumX) {
         spikePositions.clear();
+        planTapPositions.clear();
         holdIntervals.clear();
         patternLoaded = false;
         playerProgressX = Float.NaN;
@@ -122,6 +124,7 @@ public final class GeometryDashRhythmBarView extends View {
         }
 
         Collections.sort(spikePositions, Comparator.naturalOrder());
+        Collections.sort(planTapPositions, Comparator.naturalOrder());
         levelStartX = minimumX;
         levelEndX = maximumX;
         patternLoaded = true;
