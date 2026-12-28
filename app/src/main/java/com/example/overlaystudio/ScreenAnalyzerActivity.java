@@ -12,8 +12,6 @@ import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.LinearLayout;
-import android.widget.RadioButton;
-import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
@@ -27,7 +25,6 @@ public class ScreenAnalyzerActivity extends Activity {
 
     private String selectedProfile = ScreenCaptureService.PROFILE_GEOMETRY_DASH;
     private TextView statusText;
-    private RadioGroup profileGroup;
     private Spinner levelSpinner;
     private boolean launchGameAfterCapture;
 
@@ -41,8 +38,8 @@ public class ScreenAnalyzerActivity extends Activity {
 
         android.content.SharedPreferences preferences =
                 getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-        selectedProfile = preferences.getString(
-                KEY_PROFILE, ScreenCaptureService.PROFILE_GEOMETRY_DASH);
+        selectedProfile = ScreenCaptureService.PROFILE_GEOMETRY_DASH;
+        preferences.edit().putString(KEY_PROFILE, selectedProfile).apply();
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -70,35 +67,6 @@ public class ScreenAnalyzerActivity extends Activity {
         description.setTextColor(0xFF58677D);
         description.setPadding(0, dp(8), 0, dp(18));
         layout.addView(description);
-
-        TextView profileTitle = new TextView(this);
-        profileTitle.setText("SELECT GAME PROFILE");
-        profileTitle.setTextSize(12);
-        profileTitle.setTextColor(0xFF58677D);
-        profileTitle.setTypeface(null, android.graphics.Typeface.BOLD);
-        layout.addView(profileTitle);
-
-        profileGroup = new RadioGroup(this);
-        profileGroup.setOrientation(RadioGroup.VERTICAL);
-        addProfile(profileGroup, "Geometry Dash", ScreenCaptureService.PROFILE_GEOMETRY_DASH);
-        addProfile(profileGroup, "Brawl Stars", ScreenCaptureService.PROFILE_BRAWL_STARS);
-        addProfile(profileGroup, "Wild Rift", ScreenCaptureService.PROFILE_WILD_RIFT);
-        addProfile(profileGroup, "General screen analysis", ScreenCaptureService.PROFILE_GENERAL);
-        layout.addView(profileGroup);
-
-        int selectedId = profileId(selectedProfile);
-        if (selectedId != -1) profileGroup.check(selectedId);
-        preferences.edit().putString(KEY_PROFILE, selectedProfile).apply();
-        profileGroup.setOnCheckedChangeListener((group, checkedId) -> {
-            selectedProfile = profileForId(checkedId);
-            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
-                    .putString(KEY_PROFILE, selectedProfile)
-                    .apply();
-            notifyOverlayProfileChanged();
-            if (ScreenCaptureService.PROFILE_GEOMETRY_DASH.equals(selectedProfile)) {
-                startOverlayServiceIfAllowed();
-            }
-        });
 
         TextView levelTitle = new TextView(this);
         levelTitle.setText("GEOMETRY DASH LEVEL");
@@ -191,7 +159,6 @@ public class ScreenAnalyzerActivity extends Activity {
 
     private void startAndOpenGeometryDash() {
         selectedProfile = ScreenCaptureService.PROFILE_GEOMETRY_DASH;
-        profileGroup.check(profileId(selectedProfile));
 
         android.content.SharedPreferences preferences =
                 getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
@@ -314,30 +281,6 @@ public class ScreenAnalyzerActivity extends Activity {
         Intent changed = new Intent(OverlayService.ACTION_GEOMETRY_DASH_LEVEL_CHANGED);
         changed.setPackage(getPackageName());
         sendBroadcast(changed);
-    }
-
-    private void addProfile(RadioGroup group, String title, String profile) {
-        RadioButton button = new RadioButton(this);
-        button.setId(profileId(profile));
-        button.setText(title);
-        button.setTextSize(15);
-        button.setTag(profile);
-        group.addView(button);
-    }
-
-    private int profileId(String profile) {
-        if (ScreenCaptureService.PROFILE_GEOMETRY_DASH.equals(profile)) return 1;
-        if (ScreenCaptureService.PROFILE_BRAWL_STARS.equals(profile)) return 2;
-        if (ScreenCaptureService.PROFILE_WILD_RIFT.equals(profile)) return 3;
-        if (ScreenCaptureService.PROFILE_GENERAL.equals(profile)) return 4;
-        return -1;
-    }
-
-    private String profileForId(int id) {
-        if (id == 2) return ScreenCaptureService.PROFILE_BRAWL_STARS;
-        if (id == 3) return ScreenCaptureService.PROFILE_WILD_RIFT;
-        if (id == 4) return ScreenCaptureService.PROFILE_GENERAL;
-        return ScreenCaptureService.PROFILE_GEOMETRY_DASH;
     }
 
     @Override
