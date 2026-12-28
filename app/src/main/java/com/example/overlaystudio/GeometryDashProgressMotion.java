@@ -9,9 +9,8 @@ public final class GeometryDashProgressMotion {
     public static final float DEFAULT_NORMALIZED_UNITS_PER_SECOND = 10f;
 
     private static final float MIN_SPEED = 1.5f;
-    private static final float MAX_SPEED = 60f;
+    private static final float MAX_SPEED = 120f;
     private static final long MAX_INTERPOLATION_MS = 2500L;
-    private static final float MAX_LEAD_BEYOND_HUD_UNITS = 12f;
 
     private GeometryDashProgressMotion() { }
 
@@ -46,9 +45,10 @@ public final class GeometryDashProgressMotion {
         long boundedElapsed = Math.min(elapsedMs, MAX_INTERPOLATION_MS);
         float predicted = anchorX
                 + clampSpeed(speedUnitsPerSecond) * boundedElapsed / 1000f;
-        float maximumLead = Math.min(levelEndX,
-                latestObservedX + MAX_LEAD_BEYOND_HUD_UNITS);
-        return Math.max(anchorX, Math.min(predicted, maximumLead));
+        // Never predict beyond the latest accepted HUD position. This prevents
+        // an estimated speed from sending dots ahead of the actual level progress.
+        float target = Math.max(anchorX, Math.min(levelEndX, latestObservedX));
+        return Math.max(anchorX, Math.min(predicted, target));
     }
 
     public static float smoothPositionAnchor(float predictedX, float measuredX) {
