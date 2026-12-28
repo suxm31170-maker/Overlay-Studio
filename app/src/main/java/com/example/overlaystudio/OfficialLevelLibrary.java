@@ -1,8 +1,10 @@
 package com.example.overlaystudio;
 
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 
 import com.dd.plist.NSDictionary;
 import com.dd.plist.NSObject;
@@ -140,25 +142,62 @@ public final class OfficialLevelLibrary {
             return importPlistBytes(appContext, plistBytes);
         } catch (PackageManager.NameNotFoundException error) {
             return new ImportResult(false, 0, 0,
-                    "Geometry Dash was not found. Confirm that the full game is installed.");
+                    "The full Geometry Dash app was not found in this Android profile. Confirm that the official full game is installed and enabled; Lite and spin-off versions are not supported.");
         } catch (Exception error) {
             return new ImportResult(false, 0, 0,
                     "Import failed: " + safeMessage(error));
         }
     }
 
+    /**
+     * Returns the installed full-game package ID, or null when it cannot be found.
+     * Android package visibility can make direct package lookup unreliable on some
+     * devices, so fall back to the visible launcher-app list declared in the manifest.
+     */
+    public static String getInstalledGamePackage(Context context) {
+        if (context == null) return null;
+        try {
+            return getGameApplicationInfo(context.getApplicationContext()).packageName;
+        } catch (PackageManager.NameNotFoundException notFound) {
+            return null;
+        }
+    }
+
     private static ApplicationInfo getGameApplicationInfo(Context context)
             throws PackageManager.NameNotFoundException {
         PackageManager packageManager = context.getPackageManager();
-        try {
-            return packageManager.getApplicationInfo(GAME_PACKAGE, 0);
-        } catch (PackageManager.NameNotFoundException notFound) {
+        String[] knownPackages = {GAME_PACKAGE, "com.robtopx.geometryjump2"};
+        for (String packageName : knownPackages) {
             try {
-                return packageManager.getApplicationInfo("com.robtopx.geometryjump2", 0);
-            } catch (PackageManager.NameNotFoundException alsoMissing) {
-                throw notFound;
+                return packageManager.getApplicationInfo(packageName, 0);
+            } catch (PackageManager.NameNotFoundException ignored) {
+                // Try the next known package, then the launcher-query fallback below.
             }
         }
+
+        Intent launcherIntent = new Intent(Intent.ACTION_MAIN);
+        launcherIntent.addCategory(Intent.CATEGORY_LAUNCHER);
+        List<ResolveInfo> launchers = packageManager.queryIntentActivities(launcherIntent, 0);
+        for (ResolveInfo resolveInfo : launchers) {
+            if (resolveInfo == null || resolveInfo.activityInfo == null
+                    || resolveInfo.activityInfo.applicationInfo == null) {
+                continue;
+            }
+
+            ApplicationInfo candidate = resolveInfo.activityInfo.applicationInfo;
+            String packageName = candidate.packageName;
+            if (packageName == null || !packageName.startsWith("com.robtopx.")) {
+                continue;
+            }
+
+            CharSequence label = resolveInfo.loadLabel(packageManager);
+            if (label != null && "Geometry Dash".equalsIgnoreCase(label.toString().trim())) {
+                return candidate;
+            }
+        }
+
+        throw new PackageManager.NameNotFoundException(
+                "No installed RobTop app named Geometry Dash was visible to Android.");
     }
 
     private static File[] getInstalledPackageApkFiles(ApplicationInfo appInfo) {
