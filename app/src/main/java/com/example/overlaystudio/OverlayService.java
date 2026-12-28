@@ -234,9 +234,12 @@ public class OverlayService extends Service {
         }
 
         createNotificationChannel();
+        boolean geometryDashOnly = isGeometryDashOnlyMode();
         Notification notification = new Notification.Builder(this, CHANNEL_ID)
                 .setContentTitle("Overlay Studio")
-                .setContentText("Your floating toolbox is active.")
+                .setContentText(geometryDashOnly
+                        ? "Geometry Dash rhythm bar is active."
+                        : "Your floating toolbox is active.")
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setOngoing(true)
                 .build();
@@ -248,10 +251,46 @@ public class OverlayService extends Service {
             startForeground(NOTIFICATION_ID, notification);
         }
 
-        if (floatingView == null) showFloatingToolbox();
-        if (floatingView != null) syncEnabledCommands();
+        if (geometryDashOnly) {
+            // Geometry Dash mode has one floating window: the rhythm bar.
+            // Keep saved command scripts running in the service without showing toolbox UI.
+            removeFloatingToolboxWindow();
+            syncEnabledCommands();
+        } else {
+            if (floatingView == null) showFloatingToolbox();
+            syncEnabledCommands();
+        }
         refreshGeometryDashRhythmBar();
         return START_NOT_STICKY;
+    }
+
+    private boolean isGeometryDashOnlyMode() {
+        String profile = getSharedPreferences(
+                "overlay_studio_screen_capture", MODE_PRIVATE)
+                .getString("selected_profile", ScreenCaptureService.PROFILE_GEOMETRY_DASH);
+        return ScreenCaptureService.PROFILE_GEOMETRY_DASH.equals(profile);
+    }
+
+    private void removeFloatingToolboxWindow() {
+        if (floatingView != null) {
+            try {
+                windowManager.removeView(floatingView);
+            } catch (IllegalArgumentException | WindowManager.BadTokenException ignored) {
+                // The toolbox may already have been detached by Android.
+            }
+        }
+        floatingView = null;
+        params = null;
+        toolsPanel = null;
+        toolsScrollView = null;
+        customButtonsPanel = null;
+        toolboxCard = null;
+        timerText = null;
+        counterText = null;
+        scriptStatusText = null;
+        timerButton = null;
+        collapseButton = null;
+        closeButton = null;
     }
 
     private void createNotificationChannel() {
