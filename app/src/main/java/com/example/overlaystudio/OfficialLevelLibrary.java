@@ -23,6 +23,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.Comparator;
@@ -40,6 +41,25 @@ public final class OfficialLevelLibrary {
         return LEVEL_NAMES.clone();
     }
 
+    /** Returns classic names supported by the installed full or Lite game. */
+    public static String[] getClassicLevelNames(Context context) {
+        return getClassicLevelNames(getExpectedClassicLevelCount(context));
+    }
+
+    public static String[] getClassicLevelNames(int levelCount) {
+        int safeCount = Math.max(0, Math.min(LEVEL_NAMES.length, levelCount));
+        return Arrays.copyOf(LEVEL_NAMES, safeCount);
+    }
+
+    public static int getExpectedClassicLevelCount(Context context) {
+        return getExpectedClassicLevelCountForPackage(getInstalledGamePackage(context));
+    }
+
+    static int getExpectedClassicLevelCountForPackage(String packageName) {
+        return LITE_GAME_PACKAGE.equals(packageName)
+                ? LITE_CLASSIC_LEVEL_COUNT : FULL_CLASSIC_LEVEL_COUNT;
+    }
+
     /** Returns the official classic level name, or a safe fallback for an invalid ID. */
     public static String getClassicLevelName(int levelId) {
         if (levelId < 1 || levelId > LEVEL_NAMES.length) return "Unknown level";
@@ -47,6 +67,9 @@ public final class OfficialLevelLibrary {
     }
 
     public static final String GAME_PACKAGE = "com.robtopx.geometryjump";
+    public static final String LITE_GAME_PACKAGE = "com.robtopx.geometryjumplite";
+    public static final int FULL_CLASSIC_LEVEL_COUNT = 22;
+    public static final int LITE_CLASSIC_LEVEL_COUNT = 21;
     private static final String CACHE_NAME = "official_level_data.json.gz";
     // The official 13-character prefix restored before URL-safe Base64/GZIP decoding.
     private static final String OFFICIAL_PREFIX = "H4sIAAAAAAAAC";
@@ -135,14 +158,18 @@ public final class OfficialLevelLibrary {
         try {
             ApplicationInfo appInfo = getGameApplicationInfo(appContext);
             byte[] plistBytes = readLevelDataFromApks(getInstalledPackageApkFiles(appInfo));
+            boolean lite = LITE_GAME_PACKAGE.equals(appInfo.packageName);
+            String edition = lite ? "Geometry Dash Lite" : "Geometry Dash";
             if (plistBytes == null) {
                 return new ImportResult(false, 0, 0,
-                        "LevelData.plist was not found inside this Geometry Dash package.");
+                        "LevelData.plist was not found inside the installed " + edition
+                                + " app package.");
             }
-            return importPlistBytes(appContext, plistBytes);
+            int expectedLevels = lite ? LITE_CLASSIC_LEVEL_COUNT : FULL_CLASSIC_LEVEL_COUNT;
+            return importPlistBytes(appContext, plistBytes, expectedLevels);
         } catch (PackageManager.NameNotFoundException error) {
             return new ImportResult(false, 0, 0,
-                    "The full Geometry Dash app was not found in this Android profile. Confirm that the official full game is installed and enabled; Lite and spin-off versions are not supported.");
+                    "Geometry Dash or Geometry Dash Lite was not found in this Android profile. Install or enable the official RobTop game.");
         } catch (Exception error) {
             return new ImportResult(false, 0, 0,
                     "Import failed: " + safeMessage(error));
@@ -150,7 +177,7 @@ public final class OfficialLevelLibrary {
     }
 
     /**
-     * Returns the installed full-game package ID, or null when it cannot be found.
+     * Returns the installed Geometry Dash package ID, including the free Lite edition.
      * Android package visibility can make direct package lookup unreliable on some
      * devices, so fall back to the visible launcher-app list declared in the manifest.
      */
@@ -166,7 +193,7 @@ public final class OfficialLevelLibrary {
     private static ApplicationInfo getGameApplicationInfo(Context context)
             throws PackageManager.NameNotFoundException {
         PackageManager packageManager = context.getPackageManager();
-        String[] knownPackages = {GAME_PACKAGE, "com.robtopx.geometryjump2"};
+        String[] knownPackages = {GAME_PACKAGE, "com.robtopx.geometryjump2", LITE_GAME_PACKAGE};
         for (String packageName : knownPackages) {
             try {
                 return packageManager.getApplicationInfo(packageName, 0);
@@ -191,8 +218,12 @@ public final class OfficialLevelLibrary {
             }
 
             CharSequence label = resolveInfo.loadLabel(packageManager);
-            if (label != null && "Geometry Dash".equalsIgnoreCase(label.toString().trim())) {
-                return candidate;
+            if (label != null) {
+                String appLabel = label.toString().trim();
+                if ("Geometry Dash".equalsIgnoreCase(appLabel)
+                        || "Geometry Dash Lite".equalsIgnoreCase(appLabel)) {
+                    return candidate;
+                }
             }
         }
 
@@ -275,6 +306,13 @@ public final class OfficialLevelLibrary {
     }
 
     static ImportResult importPlistBytes(Context context, byte[] plistBytes) {
+        return importPlistBytes(context, plistBytes, FULL_CLASSIC_LEVEL_COUNT);
+    }
+
+    static ImportResult importPlistBytes(Context context, byte[] plistBytes,
+                                         int expectedLevelCount) {
+        int requiredLevelCount = Math.max(1,
+                Math.min(LEVEL_NAMES.length, expectedLevelCount));
         if (plistBytes == null || plistBytes.length == 0) {
             return new ImportResult(false, 0, 0, "The selected level data file is empty.");
         }
@@ -297,12 +335,13 @@ public final class OfficialLevelLibrary {
             int totalPads = 0;
             int totalPortals = 0;
 
-            for (int id = 1; id <= LEVEL_NAMES.length; id++) {
+            for (int id = 1; id <= requiredLevelCount; id++) {
                 NSObject entry = dictionary.get(Integer.toString(id));
                 if (entry == null) {
                     return new ImportResult(false, 0, 0,
-                            "The file is missing official level " + id
-                                    + " (" + LEVEL_NAMES[id - 1] + ").");
+                            "The installed game data is missing level " + id
+                                    + " (" + LEVEL_NAMES[id - 1] + "); expected "
+                                    + requiredLevelCount + " classic levels.");
                 }
 
                 Object javaValue = entry.toJavaObject();
@@ -388,7 +427,8 @@ public final class OfficialLevelLibrary {
             }
 
             JSONObject cache = new JSONObject();
-            cache.put("formatVersion", 1);
+            cache.put("formatVersion", 2);
+            cache.put("editionLevelCount", requiredLevelCount);
             cache.put("classicLevelCount", levels.length());
             cache.put("totalObjects", totalObjects);
             cache.put("hazards", totalHazards);
@@ -399,7 +439,7 @@ public final class OfficialLevelLibrary {
             writeCache(context, cache);
 
             return new ImportResult(true, levels.length(), totalObjects,
-                    "Imported all 22 official classic levels.");
+                    "Imported all " + requiredLevelCount + " official classic levels.");
         } catch (Exception error) {
             return new ImportResult(false, 0, 0,
                     "Could not decode official levels: " + safeMessage(error));
