@@ -54,7 +54,7 @@ public class ScreenCaptureService extends Service {
     private static final long GEOMETRY_DASH_FRAME_INTERVAL_MS = 100L;
     private static final long PERCENTAGE_OCR_INTERVAL_MS = 350L;
     private static final long PERCENTAGE_OCR_STALE_MS = 1800L;
-    private static final int PERCENTAGE_OCR_MAX_WIDTH = 1024;
+    private static final int PERCENTAGE_OCR_MAX_WIDTH = 1280;
     private static final long DEFAULT_FRAME_INTERVAL_MS = 250L;
 
     private MediaProjection projection;
@@ -334,10 +334,12 @@ public class ScreenCaptureService extends Service {
 
         int sourceWidth = image.getWidth();
         int sourceHeight = image.getHeight();
-        int left = Math.round(sourceWidth * 0.14f);
-        int right = Math.round(sourceWidth * 0.86f);
-        int top = Math.round(sourceHeight * 0.015f);
-        int bottom = Math.round(sourceHeight * 0.23f);
+        // The percentage is in the top-centre HUD. Keep this crop tight so the
+        // floating rhythm lane and unrelated game UI cannot confuse OCR.
+        int left = Math.round(sourceWidth * 0.25f);
+        int right = Math.round(sourceWidth * 0.75f);
+        int top = 0;
+        int bottom = Math.round(sourceHeight * 0.14f);
         int cropWidth = Math.max(1, right - left);
         int cropHeight = Math.max(1, bottom - top);
 
@@ -401,7 +403,7 @@ public class ScreenCaptureService extends Service {
             final Bitmap ocrBitmap = crop;
             percentageTextRecognizer.process(InputImage.fromBitmap(ocrBitmap, 0))
                     .addOnSuccessListener(result -> {
-                        int percent = GeometryDashPercentageReader.parsePercent(result.getText());
+                        int percent = GeometryDashPercentageReader.parseHudPercent(result.getText());
                         postPercentageOcrResult(percent);
                     })
                     .addOnFailureListener(error -> postPercentageOcrResult(-1))
