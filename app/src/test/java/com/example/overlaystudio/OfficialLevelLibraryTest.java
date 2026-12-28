@@ -17,6 +17,23 @@ import static org.junit.Assert.assertTrue;
 
 public class OfficialLevelLibraryTest {
     @Test
+    public void liteEditionUsesTwentyOneClassicLevelsAndStopsAtFingerdash() {
+        assertEquals(21, OfficialLevelLibrary.getExpectedClassicLevelCountForPackage(
+                "com.robtopx.geometryjumplite"));
+        String[] liteNames = OfficialLevelLibrary.getClassicLevelNames(21);
+        assertEquals(21, liteNames.length);
+        assertEquals("Fingerdash", liteNames[20]);
+    }
+
+    @Test
+    public void fullEditionKeepsDashAsTheTwentySecondLevel() {
+        assertEquals(22, OfficialLevelLibrary.getExpectedClassicLevelCountForPackage(
+                "com.robtopx.geometryjump"));
+        String[] fullNames = OfficialLevelLibrary.getClassicLevelNames(22);
+        assertEquals("Dash", fullNames[21]);
+    }
+
+    @Test
     public void exposesOnlyTheTwentyTwoBuiltInClassicLevelsInOrder() {
         assertArrayEquals(new String[]{
                 "Stereo Madness",
