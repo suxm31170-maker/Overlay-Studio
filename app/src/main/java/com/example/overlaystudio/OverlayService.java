@@ -78,6 +78,9 @@ public class OverlayService extends Service {
     private Button rhythmToggleButton;
     private float rhythmLevelStartX;
     private float rhythmLevelEndX;
+    // True when coordinates came from the installed game's actual level geometry.
+    // Bundled timing schedules otherwise use normalized 0..1000 coordinates.
+    private boolean rhythmUsesImportedGeometry;
     private float estimatedWorldUnitsPerSecond =
             GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND;
     private float lastProgressSampleX = Float.NaN;
@@ -607,15 +610,19 @@ public class OverlayService extends Service {
         int levelId = capturePreferences.getInt("geometry_dash_selected_level_id", 1);
         if (levelId < 1 || levelId > 22) levelId = 1;
 
-        // Bundled Lite plans use normalized progress coordinates. Actual game
-        // files are optional and are not required to display the bundled rhythm cues.
-        float[] bounds = getRhythmLevelBounds(levelId);
-        JSONArray events = bounds == null ? null : GeometryDashInputPlan.loadEvents(
-                this, levelId, bounds[0], bounds[1]);
-        if ((events == null || events.length() == 0)
-                && OfficialLevelLibrary.getLevelXBounds(this, levelId) != null) {
-            events = OfficialLevelLibrary.getLevelEventSequence(this, levelId);
-        }
+        // Prefer obstacle coordinates decoded from the installed game's own level files.
+        // The bundled TAS schedules are only a fallback because their timing does
+        // not necessarily match Lite's exact level progress curve.
+        float[] importedBounds = OfficialLevelLibrary.getLevelXBounds(this, levelId);
+        JSONArray importedEvents = importedBounds == null ? null
+                : OfficialLevelLibrary.getLevelEventSequence(this, levelId);
+        boolean hasImportedBounds = importedBounds != null;
+        float[] bounds = hasImportedBounds
+                ? importedBounds : getRhythmLevelBounds(levelId);
+        JSONArray events = importedEvents != null && importedEvents.length() > 0
+                ? importedEvents
+                : bounds == null ? null : GeometryDashInputPlan.loadEvents(
+                        this, levelId, bounds[0], bounds[1]);
         if (bounds == null || events == null || events.length() == 0) {
             handler.removeCallbacks(rhythmPatternRetry);
             handler.postDelayed(rhythmPatternRetry, 500L);
@@ -625,6 +632,7 @@ public class OverlayService extends Service {
 
         rhythmLevelStartX = bounds[0];
         rhythmLevelEndX = bounds[1];
+        rhythmUsesImportedGeometry = hasImportedBounds;
         resetProgressTracking();
 
         geometryDashRhythmBarView = new GeometryDashRhythmBarView(this);
@@ -699,17 +707,21 @@ public class OverlayService extends Service {
                 .getInt("geometry_dash_selected_level_id", 1);
         if (levelId < 1 || levelId > 22) return;
 
-        float[] bounds = getRhythmLevelBounds(levelId);
-        JSONArray events = bounds == null ? null : GeometryDashInputPlan.loadEvents(
-                this, levelId, bounds[0], bounds[1]);
-        if ((events == null || events.length() == 0)
-                && OfficialLevelLibrary.getLevelXBounds(this, levelId) != null) {
-            events = OfficialLevelLibrary.getLevelEventSequence(this, levelId);
-        }
+        float[] importedBounds = OfficialLevelLibrary.getLevelXBounds(this, levelId);
+        JSONArray importedEvents = importedBounds == null ? null
+                : OfficialLevelLibrary.getLevelEventSequence(this, levelId);
+        boolean hasImportedBounds = importedBounds != null;
+        float[] bounds = hasImportedBounds
+                ? importedBounds : getRhythmLevelBounds(levelId);
+        JSONArray events = importedEvents != null && importedEvents.length() > 0
+                ? importedEvents
+                : bounds == null ? null : GeometryDashInputPlan.loadEvents(
+                        this, levelId, bounds[0], bounds[1]);
         if (bounds == null || events == null || events.length() == 0) return;
 
         rhythmLevelStartX = bounds[0];
         rhythmLevelEndX = bounds[1];
+        rhythmUsesImportedGeometry = hasImportedBounds;
         geometryDashRhythmBarView.setLevelPattern(
                 events, rhythmLevelStartX, rhythmLevelEndX);
         resetProgressTracking();
@@ -720,8 +732,9 @@ public class OverlayService extends Service {
         lastProgressSampleAt = 0L;
         progressAnchorX = Float.NaN;
         progressAnchorAt = 0L;
-        estimatedWorldUnitsPerSecond =
-                GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND;
+        estimatedWorldUnitsPerSecond = rhythmUsesImportedGeometry
+                ? GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND
+                : GeometryDashProgressMotion.DEFAULT_NORMALIZED_UNITS_PER_SECOND;
     }
 
     private void hideGeometryDashRhythmBar(boolean saveHiddenState) {
@@ -870,23 +883,35 @@ public class OverlayService extends Service {
             } else if (sampleUpdatedAt > lastProgressSampleAt) {
                 if (measuredX + 60f < lastProgressSampleX) {
                     // A confirmed level restart or checkpoint rewind resets the lane.
-                    estimatedWorldUnitsPerSecond =
-                            GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND;
+                    estimatedWorldUnitsPerSecond = rhythmUsesImportedGeometry
+                            ? GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND
+                            : GeometryDashProgressMotion.DEFAULT_NORMALIZED_UNITS_PER_SECOND;
                     progressAnchorX = measuredX;
                     progressAnchorAt = sampleUpdatedAt;
                 } else {
                     long sampleDelta = sampleUpdatedAt - lastProgressSampleAt;
-                    estimatedWorldUnitsPerSecond = GeometryDashTiming.estimateSpeed(
-                            lastProgressSampleX, measuredX, sampleDelta,
-                            estimatedWorldUnitsPerSecond);
+                    estimatedWorldUnitsPerSecond = rhythmUsesImportedGeometry
+                            ? GeometryDashTiming.estimateSpeed(
+                                    lastProgressSampleX, measuredX, sampleDelta,
+                                    estimatedWorldUnitsPerSecond)
+                            : GeometryDashProgressMotion.estimateSpeed(
+                                    lastProgressSampleX, measuredX, sampleDelta,
+                                    estimatedWorldUnitsPerSecond);
 
                     long elapsedFromAnchor = Math.max(0L,
                             sampleUpdatedAt - progressAnchorAt);
-                    float predictedAtSample = GeometryDashTiming.advanceProgress(
-                            progressAnchorX, estimatedWorldUnitsPerSecond,
-                            elapsedFromAnchor);
-                    progressAnchorX = GeometryDashTiming.smoothPositionAnchor(
-                            predictedAtSample, measuredX);
+                    float predictedAtSample = rhythmUsesImportedGeometry
+                            ? GeometryDashTiming.advanceProgress(
+                                    progressAnchorX, estimatedWorldUnitsPerSecond,
+                                    elapsedFromAnchor)
+                            : GeometryDashProgressMotion.advanceProgress(
+                                    progressAnchorX, estimatedWorldUnitsPerSecond,
+                                    elapsedFromAnchor, measuredX, rhythmLevelEndX);
+                    progressAnchorX = rhythmUsesImportedGeometry
+                            ? GeometryDashTiming.smoothPositionAnchor(
+                                    predictedAtSample, measuredX)
+                            : GeometryDashProgressMotion.smoothPositionAnchor(
+                                    predictedAtSample, measuredX);
                     progressAnchorAt = sampleUpdatedAt;
                 }
 
@@ -903,9 +928,14 @@ public class OverlayService extends Service {
 
         // Interpolate between percentage readings so each dot moves steadily
         // from right to left toward the fixed jump marker instead of stepping.
-        float liveProgressX = GeometryDashTiming.advanceProgress(
-                progressAnchorX, estimatedWorldUnitsPerSecond,
-                Math.max(0L, now - progressAnchorAt));
+        float liveProgressX = rhythmUsesImportedGeometry
+                ? GeometryDashTiming.advanceProgress(
+                        progressAnchorX, estimatedWorldUnitsPerSecond,
+                        Math.max(0L, now - progressAnchorAt))
+                : GeometryDashProgressMotion.advanceProgress(
+                        progressAnchorX, estimatedWorldUnitsPerSecond,
+                        Math.max(0L, now - progressAnchorAt),
+                        lastProgressSampleX, rhythmLevelEndX);
         liveProgressX = Math.min(rhythmLevelEndX, liveProgressX);
         geometryDashRhythmBarView.setPlayerProgress(
                 liveProgressX, estimatedWorldUnitsPerSecond);
