@@ -760,17 +760,39 @@ public final class OfficialLevelLibrary {
             throw new IOException("An official level string is empty.");
         }
 
-        String completeBase64 = OFFICIAL_PREFIX + truncatedBase64.trim();
-        final byte[] compressed;
+        // LevelData.plist stores a truncated URL-safe Base64 value, while some
+        // installed 2.2+ builds expose the complete GZIP/Base64 string. Do not
+        // prepend the legacy header when it is already present.
+        String encoded = truncatedBase64.trim().replaceAll("\\s+", "");
+        String completeBase64 = encoded.startsWith(OFFICIAL_PREFIX)
+                ? encoded : OFFICIAL_PREFIX + encoded;
+
+        byte[] compressed = null;
+        IllegalArgumentException urlError = null;
         try {
             compressed = Base64.getUrlDecoder().decode(completeBase64);
         } catch (IllegalArgumentException error) {
-            throw new IOException("The official level string is not valid Base64 data.", error);
+            urlError = error;
+            try {
+                // Accept standard Base64 as well as the URL-safe alphabet.
+                compressed = Base64.getDecoder().decode(completeBase64);
+            } catch (IllegalArgumentException standardError) {
+                standardError.addSuppressed(urlError);
+                throw new IOException(
+                        "The installed level string is neither valid complete nor truncated Base64.",
+                        standardError);
+            }
+        }
+
+        if (compressed.length < 2 || (compressed[0] & 0xff) != 0x1f
+                || (compressed[1] & 0xff) != 0x8b) {
+            throw new IOException(
+                    "The Base64 level data decoded, but it was not a GZIP level stream.");
         }
 
         try (GZIPInputStream gzip = new GZIPInputStream(new ByteArrayInputStream(compressed))) {
             byte[] raw = readBounded(gzip, MAX_DECOMPRESSED_LEVEL_BYTES);
-            return new String(raw, StandardCharsets.UTF_8);
+            return normalizeRawLevel(new String(raw, StandardCharsets.UTF_8));
         }
     }
 
