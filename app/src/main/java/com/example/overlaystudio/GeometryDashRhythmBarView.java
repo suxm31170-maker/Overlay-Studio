@@ -50,7 +50,8 @@ public final class GeometryDashRhythmBarView extends View {
     private final List<Cue> cues = new ArrayList<>();
     private float progressX;
     private float worldUnitsPerWidth = DEFAULT_WORLD_UNITS_PER_WIDTH;
-    private String emptyMessage = "Import official levels to preview the rhythm bar.";
+    private String emptyMessage = "Live obstacle scan starts when screen sharing is active.";
+    private boolean liveMode = false;
 
     public GeometryDashRhythmBarView(Context context) {
         super(context);
@@ -73,6 +74,20 @@ public final class GeometryDashRhythmBarView extends View {
     }
 
     public void setEvents(JSONArray events) {
+        liveMode = false;
+        setEventsInternal(events);
+    }
+
+    /**
+     * Updates cues from objects detected in the current live game frame.
+     * Each event x value is a horizontal screen percentage from 0 to 100.
+     */
+    public void setLiveDetections(JSONArray events) {
+        liveMode = true;
+        setEventsInternal(events);
+    }
+
+    private void setEventsInternal(JSONArray events) {
         cues.clear();
         if (events != null) {
             int count = Math.min(events.length(), 6000);
@@ -180,8 +195,16 @@ public final class GeometryDashRhythmBarView extends View {
         float visibleRight = right + dp(16);
 
         for (Cue cue : cues) {
-            float x = GeometryDashRhythmTrack.cueScreenX(
-                    cue.x, progressX, width, HIT_LINE_RATIO, worldUnitsPerWidth);
+            float x;
+            if (liveMode) {
+                float normalized = Math.max(0f, Math.min(100f, cue.x)) / 100f;
+                float playerAnchor = 0.22f;
+                float approach = (normalized - playerAnchor) / (1f - playerAnchor);
+                x = hitX + approach * (right - hitX);
+            } else {
+                x = GeometryDashRhythmTrack.cueScreenX(
+                        cue.x, progressX, width, HIT_LINE_RATIO, worldUnitsPerWidth);
+            }
             if (x < visibleLeft || x > visibleRight) continue;
             drewCue = true;
             drawCue(canvas, cue, x, iconY);
@@ -201,9 +224,12 @@ public final class GeometryDashRhythmBarView extends View {
         String category = cue.category == null ? "" : cue.category;
         int color;
         String shortLabel;
-        if (category.equals("SPIKE") || category.equals("SAW")) {
+        if (category.equals("SPIKE")) {
             color = HAZARD;
-            shortLabel = category.equals("SAW") ? "AVOID" : "JUMP";
+            shortLabel = "JUMP";
+        } else if (category.equals("SAW")) {
+            color = HAZARD;
+            shortLabel = "CHECK";
         } else if (category.endsWith("_ORB")) {
             color = ORB;
             shortLabel = "ORB";
@@ -214,6 +240,9 @@ public final class GeometryDashRhythmBarView extends View {
                 || category.startsWith("GRAVITY_")) {
             color = PORTAL;
             shortLabel = "SHIFT";
+        } else if (category.equals("BLOCK")) {
+            color = TEXT;
+            shortLabel = "CHECK";
         } else {
             color = TEXT;
             shortLabel = "CUE";
