@@ -157,7 +157,12 @@ public final class OfficialLevelLibrary {
         Context appContext = context.getApplicationContext();
         try {
             ApplicationInfo appInfo = getGameApplicationInfo(appContext);
-            byte[] plistBytes = readLevelDataFromApks(getInstalledPackageApkFiles(appInfo));
+            byte[] plistBytes = readLevelDataFromPackageAssets(appContext, appInfo);
+            if (plistBytes == null) {
+                // Some Android installs keep game resources in split APKs rather than
+                // exposing them through the base package asset manager.
+                plistBytes = readLevelDataFromApks(getInstalledPackageApkFiles(appInfo));
+            }
             boolean lite = LITE_GAME_PACKAGE.equals(appInfo.packageName);
             String edition = lite ? "Geometry Dash Lite" : "Geometry Dash";
             if (plistBytes == null) {
@@ -229,6 +234,30 @@ public final class OfficialLevelLibrary {
 
         throw new PackageManager.NameNotFoundException(
                 "No installed RobTop app named Geometry Dash was visible to Android.");
+    }
+
+    /**
+     * Reads resources through the target game's AssetManager first. This is the
+     * Android-supported route for assets distributed across base and split APKs.
+     */
+    private static byte[] readLevelDataFromPackageAssets(Context context,
+                                                          ApplicationInfo appInfo)
+            throws PackageManager.NameNotFoundException, IOException {
+        Context gameContext = context.createPackageContext(appInfo.packageName, 0);
+        String[] assetPaths = {
+                "Resources/LevelData.plist",
+                "LevelData.plist",
+                "assets/Resources/LevelData.plist"
+        };
+        for (String assetPath : assetPaths) {
+            try {
+                InputStream input = gameContext.getAssets().open(assetPath);
+                return readBounded(input, MAX_PLIST_BYTES);
+            } catch (IOException notFound) {
+                // Try the next known resource path, then inspect installed APK files.
+            }
+        }
+        return null;
     }
 
     private static File[] getInstalledPackageApkFiles(ApplicationInfo appInfo) {
