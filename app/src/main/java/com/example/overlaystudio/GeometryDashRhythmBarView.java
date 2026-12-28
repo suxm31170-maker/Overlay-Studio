@@ -127,6 +127,9 @@ public final class GeometryDashRhythmBarView extends View {
         Collections.sort(planTapPositions, Comparator.naturalOrder());
         levelStartX = minimumX;
         levelEndX = maximumX;
+        // Show the opening cues immediately. Waiting for the first OCR percentage
+        // made a valid bundled plan look like an empty rhythm bar at level start.
+        playerProgressX = minimumX;
         patternLoaded = true;
         invalidate();
     }
