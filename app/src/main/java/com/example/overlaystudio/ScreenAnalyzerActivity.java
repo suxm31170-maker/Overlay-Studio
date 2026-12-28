@@ -144,9 +144,9 @@ public class ScreenAnalyzerActivity extends Activity {
         TextView privacy = new TextView(this);
         privacy.setText(
                 "HOW IT WORKS\n" +
-                "1. Tap Start + open Geometry Dash.\n" +
+                "1. Tap Start screen sharing.\n" +
                 "2. Approve Android's screen-sharing prompt.\n" +
-                "3. Geometry Dash opens with the floating rhythm bar already visible.\n\n" +
+                "3. Open Geometry Dash Lite manually after sharing starts.\n\n" +
                 "Android requires screen-sharing approval for each new capture session. " +
                 "Screen pixels are analysed locally and are not saved or uploaded. " +
                 "Jump timing still needs real-game calibration, especially around mode changes."
@@ -183,10 +183,6 @@ public class ScreenAnalyzerActivity extends Activity {
                 if (levelPatternsReady) {
                     updateStatus("Loaded all 22 official level patterns.");
                     startOverlayServiceIfAllowed();
-                    if (pendingStart) {
-                        pendingStart = false;
-                        startAndOpenGeometryDash();
-                    }
                 } else {
                     updateStatus("Could not load official level patterns: " + result.message);
                     pendingStart = false;
@@ -337,7 +333,7 @@ public class ScreenAnalyzerActivity extends Activity {
             } else {
                 startService(overlayIntent);
             }
-            updateStatus("Floating rhythm bar requested. It should appear before Geometry Dash opens.");
+            updateStatus("Floating rhythm bar requested. Open Geometry Dash Lite manually.");
         } catch (RuntimeException error) {
             updateStatus("Could not start the floating rhythm bar: "
                     + error.getClass().getSimpleName() + ": " + error.getMessage());
