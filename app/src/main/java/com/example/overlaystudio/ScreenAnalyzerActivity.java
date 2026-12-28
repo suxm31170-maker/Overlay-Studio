@@ -289,8 +289,9 @@ public class ScreenAnalyzerActivity extends Activity {
     }
 
     private void launchGeometryDash() {
-        Intent launchIntent = getPackageManager().getLaunchIntentForPackage(
-                OfficialLevelLibrary.GAME_PACKAGE);
+        String gamePackage = OfficialLevelLibrary.getInstalledGamePackage(this);
+        Intent launchIntent = gamePackage == null ? null
+                : getPackageManager().getLaunchIntentForPackage(gamePackage);
         if (launchIntent == null) {
             updateStatus("Screen analysis is running. Open Geometry Dash manually; " +
                     "the floating bar will stay visible.");
