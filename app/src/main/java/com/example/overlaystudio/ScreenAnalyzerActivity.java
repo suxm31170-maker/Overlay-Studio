@@ -27,10 +27,8 @@ public class ScreenAnalyzerActivity extends Activity {
     private TextView statusText;
     private Spinner levelSpinner;
     private boolean launchGameAfterCapture;
-    private boolean levelPatternsLoading;
     private boolean levelPatternsReady;
-    private boolean pendingStart;
-    private String levelPatternError = "Level patterns have not loaded yet.";
+    private String levelPatternError = "Bundled rhythm schedules are unavailable.";
 
     private int dp(float value) {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
@@ -63,8 +61,9 @@ public class ScreenAnalyzerActivity extends Activity {
 
         TextView description = new TextView(this);
         description.setText(
-                "The app loads the official level layout from Geometry Dash, then uses " +
-                "your live progress and speed to calculate upcoming jump cues."
+                "Reference rhythm schedules for the 21 classic Geometry Dash Lite levels " +
+                "are already included in this app. Screen sharing tracks your progress " +
+                "so the schedule moves along the rhythm bar."
         );
         description.setTextSize(14);
         description.setTextColor(0xFF58677D);
@@ -113,8 +112,8 @@ public class ScreenAnalyzerActivity extends Activity {
 
         TextView levelInfo = new TextView(this);
         levelInfo.setText(
-                "Spike positions come from the selected official level map. Screen sharing " +
-                "is used only to keep track of your current progress."
+                "The selected level's reference schedule is bundled inside Overlay Studio. " +
+                "You do not need to import or copy level files from Geometry Dash."
         );
         levelInfo.setTextSize(12);
         levelInfo.setTextColor(0xFF58677D);
@@ -160,48 +159,27 @@ public class ScreenAnalyzerActivity extends Activity {
         layout.addView(privacy);
 
         setContentView(scroll);
-        loadOfficialLevelPatterns();
+        loadBundledRhythmSchedules();
     }
 
-    private void loadOfficialLevelPatterns() {
-        int expectedLevelCount = OfficialLevelLibrary.getExpectedClassicLevelCount(this);
-        OfficialLevelLibrary.Summary cached = OfficialLevelLibrary.getSummary(this);
-        if (cached != null && cached.levelsImported == expectedLevelCount) {
-            levelPatternsReady = true;
-            applyLevelSpinnerCount(cached.levelsImported);
-            updateStatus("Loaded all " + cached.levelsImported + " official level patterns.");
+    private void loadBundledRhythmSchedules() {
+        // The rhythm schedules ship inside the APK. Do not inspect, decode, or
+        // import Geometry Dash's installed level files just to enable the bar.
+        int supportedLevelCount = Math.min(
+                OfficialLevelLibrary.getExpectedClassicLevelCount(this),
+                OfficialLevelLibrary.LITE_CLASSIC_LEVEL_COUNT);
+        if (supportedLevelCount < 1
+                || !GeometryDashInputPlan.areAllLitePlansAvailable(this)) {
+            levelPatternsReady = false;
+            levelPatternError = "The bundled Geometry Dash Lite rhythm schedules are missing or invalid.";
+            updateStatus(levelPatternError);
             return;
         }
-        if (levelPatternsLoading) return;
 
-        levelPatternsLoading = true;
-        updateStatus("Loading the official level patterns from Geometry Dash...");
-
-        Thread loader = new Thread(() -> {
-            OfficialLevelLibrary.ImportResult result =
-                    OfficialLevelLibrary.importFromInstalledGame(getApplicationContext());
-            runOnUiThread(() -> {
-                levelPatternsLoading = false;
-                levelPatternsReady = result.success
-                        && result.levelsImported == expectedLevelCount;
-                levelPatternError = result.message;
-                if (levelPatternsReady) {
-                    applyLevelSpinnerCount(result.levelsImported);
-                    updateStatus("Loaded all " + result.levelsImported + " official level patterns.");
-                    if (pendingStart) {
-                        pendingStart = false;
-                        startScreenSharing();
-                    } else if (getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-                            .getBoolean("active", false)) {
-                        startOverlayServiceIfAllowed();
-                    }
-                } else {
-                    updateStatus("Could not load official level patterns: " + result.message);
-                    pendingStart = false;
-                }
-            });
-        }, "OverlayStudioLevelPatternLoader");
-        loader.start();
+        levelPatternsReady = true;
+        applyLevelSpinnerCount(supportedLevelCount);
+        updateStatus("Bundled rhythm schedules ready for all "
+                + supportedLevelCount + " classic Lite levels. No level import is required.");
     }
 
     private void applyLevelSpinnerCount(int count) {
@@ -223,13 +201,8 @@ public class ScreenAnalyzerActivity extends Activity {
 
     private void startScreenSharing() {
         if (!levelPatternsReady) {
-            if (levelPatternsLoading) {
-                pendingStart = true;
-                updateStatus("Loading the Geometry Dash Lite level patterns. Screen sharing will start when they are ready.");
-            } else {
-                updateStatus("Cannot start: official level patterns did not load. " + levelPatternError);
-                Toast.makeText(this, levelPatternError, Toast.LENGTH_LONG).show();
-            }
+            updateStatus("Cannot start: " + levelPatternError);
+            Toast.makeText(this, levelPatternError, Toast.LENGTH_LONG).show();
             return;
         }
         selectedProfile = ScreenCaptureService.PROFILE_GEOMETRY_DASH;
@@ -396,8 +369,10 @@ public class ScreenAnalyzerActivity extends Activity {
         android.content.SharedPreferences preferences =
                 getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         if (statusText != null && levelPatternsReady) {
-            int count = OfficialLevelLibrary.getExpectedClassicLevelCount(this);
-            updateStatus("Loaded all " + count + " official level patterns.");
+            int count = Math.min(OfficialLevelLibrary.getExpectedClassicLevelCount(this),
+                    OfficialLevelLibrary.LITE_CLASSIC_LEVEL_COUNT);
+            updateStatus("Bundled rhythm schedules ready for all " + count
+                    + " classic Lite levels. No level import is required.");
         }
         if (preferences.getBoolean("active", false)) {
             startOverlayServiceIfAllowed();
