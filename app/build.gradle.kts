@@ -10,8 +10,8 @@ android {
         applicationId = "com.example.overlaystudio.preview2"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
-        versionName = "1.14.1-decoder"
+        versionCode = 18
+        versionName = "1.15-bundled-plans"
     }
 
     compileOptions {
