@@ -160,7 +160,13 @@ public final class GeometryDashInputPlan {
             activePressTick = -1L;
         }
 
-        return cues.isEmpty() || activePressTick >= 0L ? null : cues;
+        // Some reference plans deliberately finish with the button still held.
+        // The game clears while that input is active, so preserve its final press
+        // as a tap cue rather than discarding the entire level schedule.
+        if (activePressTick >= 0L) {
+            cues.add(Cue.tap(mapTick(activePressTick, lastTick, minimumX, maximumX)));
+        }
+        return cues.isEmpty() ? null : cues;
     }
 
     private static JSONArray toJsonArray(List<Cue> cues) {

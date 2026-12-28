@@ -60,4 +60,15 @@ public class GeometryDashInputPlanTest {
         assertNull(GeometryDashInputPlan.parsePlan(
                 "LEVEL 1\ninput=1,1\ninput=3,1\n", 1, 0f, 100f));
     }
+    @Test
+    public void preservesFinalPressWhenReferencePlanEndsWhileHeld() {
+        String plan = "LEVEL 8\\ninput=10,1\\ninput=12,0\\ninput=20,1\\n";
+        List<GeometryDashInputPlan.Cue> cues =
+                GeometryDashInputPlan.parsePlan(plan, 8, 0f, 100f);
+        assertNotNull(cues);
+        assertEquals(2, cues.size());
+        assertEquals("TAP", cues.get(1).type);
+        assertEquals(100f, cues.get(1).x, 0.01f);
+    }
+
 }
