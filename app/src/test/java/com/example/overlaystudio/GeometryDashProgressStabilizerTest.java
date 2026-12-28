@@ -9,12 +9,13 @@ public class GeometryDashProgressStabilizerTest {
     private static final long STALE_AFTER_MS = 1800L;
 
     @Test
-    public void acceptsInitialAndForwardProgressImmediately() {
+    public void acceptsPlausibleForwardProgressAndRejectsAnOcrTeleport() {
         GeometryDashProgressStabilizer tracker = new GeometryDashProgressStabilizer();
 
         assertEquals(12, tracker.observe(12, 1000L, STALE_AFTER_MS));
         assertEquals(13, tracker.observe(13, 1350L, STALE_AFTER_MS));
-        assertEquals(74, tracker.observe(74, 1700L, STALE_AFTER_MS));
+        assertEquals(13, tracker.observe(74, 1700L, STALE_AFTER_MS));
+        assertEquals(74, tracker.observe(74, 8000L, STALE_AFTER_MS));
     }
 
     @Test
@@ -38,11 +39,11 @@ public class GeometryDashProgressStabilizerTest {
     }
 
     @Test
-    public void staleEstimateCanBeReplacedImmediately() {
+    public void staleEstimateDoesNotAcceptAnImpossibleForwardTeleport() {
         GeometryDashProgressStabilizer tracker = new GeometryDashProgressStabilizer();
-        tracker.observe(91, 1000L, STALE_AFTER_MS);
+        tracker.observe(10, 1000L, STALE_AFTER_MS);
 
-        assertEquals(0, tracker.observe(0, 3000L, STALE_AFTER_MS));
+        assertEquals(10, tracker.observe(99, 3000L, STALE_AFTER_MS));
     }
 
     @Test
