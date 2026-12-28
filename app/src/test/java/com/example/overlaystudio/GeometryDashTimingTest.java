@@ -52,12 +52,12 @@ public class GeometryDashTimingTest {
         assertEquals(10f, GeometryDashProgressMotion.DEFAULT_NORMALIZED_UNITS_PER_SECOND,
                 0.001f);
         assertEquals(110f, GeometryDashProgressMotion.advanceProgress(
-                100f, 10f, 1000L, 100f, 1000f), 0.001f);
+                100f, 10f, 1000L, 120f, 1000f), 0.001f);
     }
 
     @Test
-    public void normalizedProgressCannotRunFarAheadOfTheLatestHudReading() {
-        assertEquals(112f, GeometryDashProgressMotion.advanceProgress(
+    public void normalizedProgressNeverMovesPastTheLatestHudReading() {
+        assertEquals(100f, GeometryDashProgressMotion.advanceProgress(
                 100f, 60f, 2500L, 100f, 1000f), 0.001f);
     }
 
