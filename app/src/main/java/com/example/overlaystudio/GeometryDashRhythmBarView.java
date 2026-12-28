@@ -116,7 +116,8 @@ public final class GeometryDashRhythmBarView extends View {
                 continue;
             }
 
-            if (!"SPIKE".equals(event.optString("category", ""))) continue;
+            String category = event.optString("category", "");
+            if (!"SPIKE".equals(category) && !"SAW".equals(category)) continue;
             double x = event.optDouble("x", Double.NaN);
             if (Double.isFinite(x) && x >= minimumX && x <= maximumX) {
                 spikePositions.add((float) x);
