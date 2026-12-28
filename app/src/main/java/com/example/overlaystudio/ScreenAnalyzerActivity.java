@@ -27,6 +27,10 @@ public class ScreenAnalyzerActivity extends Activity {
     private TextView statusText;
     private Spinner levelSpinner;
     private boolean launchGameAfterCapture;
+    private boolean levelPatternsLoading;
+    private boolean levelPatternsReady;
+    private boolean pendingStart;
+    private String levelPatternError = "Level patterns have not loaded yet.";
 
     private int dp(float value) {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
@@ -59,9 +63,8 @@ public class ScreenAnalyzerActivity extends Activity {
 
         TextView description = new TextView(this);
         description.setText(
-                "Geometry Dash uses live screen analysis. No level import is required. " +
-                "The floating rhythm bar appears over the game and updates from obstacles " +
-                "detected on your screen."
+                "The app loads the official level layout from Geometry Dash, then uses " +
+                "your live progress and speed to calculate upcoming jump cues."
         );
         description.setTextSize(14);
         description.setTextColor(0xFF58677D);
@@ -108,8 +111,8 @@ public class ScreenAnalyzerActivity extends Activity {
 
         TextView levelInfo = new TextView(this);
         levelInfo.setText(
-                "The selected name labels the floating bar. Obstacle cues are detected " +
-                "from the live game screen, not loaded from a level map."
+                "Spike positions come from the selected official level map. Screen sharing " +
+                "is used only to keep track of your current progress."
         );
         levelInfo.setTextSize(12);
         levelInfo.setTextColor(0xFF58677D);
@@ -145,8 +148,8 @@ public class ScreenAnalyzerActivity extends Activity {
                 "2. Approve Android's screen-sharing prompt.\n" +
                 "3. Geometry Dash opens with the floating rhythm bar already visible.\n\n" +
                 "Android requires screen-sharing approval for each new capture session. " +
-                "The app analyses screen pixels locally; it does not save or upload screenshots. " +
-                "Obstacle recognition is experimental and may miss objects or show false cues."
+                "Screen pixels are analysed locally and are not saved or uploaded. " +
+                "Jump timing still needs real-game calibration, especially around mode changes."
         );
         privacy.setTextSize(13);
         privacy.setTextColor(0xFF58677D);
@@ -155,9 +158,55 @@ public class ScreenAnalyzerActivity extends Activity {
         layout.addView(privacy);
 
         setContentView(scroll);
+        loadOfficialLevelPatterns();
+    }
+
+    private void loadOfficialLevelPatterns() {
+        OfficialLevelLibrary.Summary cached = OfficialLevelLibrary.getSummary(this);
+        if (cached != null && cached.levelsImported == 22) {
+            levelPatternsReady = true;
+            updateStatus("Loaded all 22 official level patterns.");
+            return;
+        }
+        if (levelPatternsLoading) return;
+
+        levelPatternsLoading = true;
+        updateStatus("Loading the official level patterns from Geometry Dash...");
+
+        Thread loader = new Thread(() -> {
+            OfficialLevelLibrary.ImportResult result =
+                    OfficialLevelLibrary.importFromInstalledGame(getApplicationContext());
+            runOnUiThread(() -> {
+                levelPatternsLoading = false;
+                levelPatternsReady = result.success && result.levelsImported == 22;
+                levelPatternError = result.message;
+                if (levelPatternsReady) {
+                    updateStatus("Loaded all 22 official level patterns.");
+                    startOverlayServiceIfAllowed();
+                    if (pendingStart) {
+                        pendingStart = false;
+                        startAndOpenGeometryDash();
+                    }
+                } else {
+                    updateStatus("Could not load official level patterns: " + result.message);
+                    pendingStart = false;
+                }
+            });
+        }, "OverlayStudioLevelPatternLoader");
+        loader.start();
     }
 
     private void startAndOpenGeometryDash() {
+        if (!levelPatternsReady) {
+            if (levelPatternsLoading) {
+                pendingStart = true;
+                updateStatus("Still loading the official level patterns. Start will continue automatically.");
+            } else {
+                updateStatus("Official patterns are unavailable: " + levelPatternError);
+                Toast.makeText(this, levelPatternError, Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
         selectedProfile = ScreenCaptureService.PROFILE_GEOMETRY_DASH;
 
         android.content.SharedPreferences preferences =
@@ -263,7 +312,8 @@ public class ScreenAnalyzerActivity extends Activity {
     }
 
     private void startOverlayServiceIfAllowed() {
-        if (!ScreenCaptureService.PROFILE_GEOMETRY_DASH.equals(selectedProfile)) {
+        if (!ScreenCaptureService.PROFILE_GEOMETRY_DASH.equals(selectedProfile)
+                || !levelPatternsReady) {
             return;
         }
         if (!Settings.canDrawOverlays(this)) {
@@ -304,8 +354,8 @@ public class ScreenAnalyzerActivity extends Activity {
         super.onResume();
         android.content.SharedPreferences preferences =
                 getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-        if (statusText != null) {
-            updateStatus(preferences.getString("last_status", "Ready. Choose a level and start."));
+        if (statusText != null && levelPatternsReady) {
+            updateStatus("Loaded all 22 official level patterns.");
         }
         startOverlayServiceIfAllowed();
     }

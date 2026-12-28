@@ -1,0 +1,39 @@
+package com.example.overlaystudio;
+
+import org.junit.Test;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
+public class GeometryDashTimingTest {
+    @Test
+    public void jumpCueIsPlacedBeforeTheSpikeUsingCurrentSpeed() {
+        float cue = GeometryDashTiming.jumpCueWorldX(1000f, 311.58f);
+        assertEquals(943.9156f, cue, 0.01f);
+    }
+
+    @Test
+    public void fasterScrollMovesJumpCueFurtherBeforeSpike() {
+        float normal = GeometryDashTiming.jumpCueWorldX(1000f, 311.58f);
+        float faster = GeometryDashTiming.jumpCueWorldX(1000f, 623.16f);
+        assertTrue(faster < normal);
+    }
+
+    @Test
+    public void speedEstimateTracksAnIncreaseAndSmoothsIt() {
+        float speed = GeometryDashTiming.estimateSpeed(100f, 200f, 250L, 311.58f);
+        assertEquals(451.0f, speed, 0.1f);
+    }
+
+    @Test
+    public void invalidSpeedSamplesKeepTheLastEstimate() {
+        float speed = GeometryDashTiming.estimateSpeed(100f, 90f, 250L, 400f);
+        assertEquals(400f, speed, 0.001f);
+    }
+
+    @Test
+    public void invalidCueInputsReturnNaN() {
+        assertTrue(Float.isNaN(GeometryDashTiming.jumpCueWorldX(Float.NaN, 300f)));
+        assertTrue(Float.isNaN(GeometryDashTiming.jumpCueWorldX(100f, 0f)));
+    }
+}

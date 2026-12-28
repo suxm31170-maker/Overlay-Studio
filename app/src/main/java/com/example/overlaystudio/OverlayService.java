@@ -78,8 +78,11 @@ public class OverlayService extends Service {
     private Button rhythmToggleButton;
     private float rhythmLevelStartX;
     private float rhythmLevelEndX;
-    private long lastLiveDetectionsAt;
-    private int liveDetectionCount;
+    private float estimatedWorldUnitsPerSecond =
+            GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND;
+    private float lastProgressSampleX = Float.NaN;
+    private long lastProgressSampleAt;
+
     private boolean screenReceiverRegistered = false;
     private Button timerButton;
     private Button collapseButton;
@@ -163,22 +166,7 @@ public class OverlayService extends Service {
         @Override
         public void onReceive(Context context, Intent intent) {
             if (ACTION_GEOMETRY_DASH_LIVE_DETECTIONS.equals(intent.getAction())) {
-                String raw = intent.getStringExtra(EXTRA_LIVE_DETECTIONS);
-                try {
-                    JSONArray detections = raw == null ? new JSONArray() : new JSONArray(raw);
-                    liveDetectionCount = detections.length();
-                    lastLiveDetectionsAt = SystemClock.elapsedRealtime();
-                    if (geometryDashRhythmBarView != null) {
-                        geometryDashRhythmBarView.setLiveDetections(detections);
-                    }
-                    if (geometryDashRhythmStatus != null) {
-                        geometryDashRhythmStatus.setText(liveDetectionCount == 0
-                                ? "LIVE • scanning for obstacles"
-                                : "LIVE • " + liveDetectionCount + " possible objects detected");
-                    }
-                } catch (org.json.JSONException ignored) {
-                    // Ignore one malformed frame; the next live frame replaces it.
-                }
+                // Older app builds may still send this broadcast. Pattern mode ignores it.
                 return;
             }
             if (ACTION_GEOMETRY_DASH_LEVEL_CHANGED.equals(intent.getAction())) {
@@ -589,12 +577,28 @@ public class OverlayService extends Service {
             return;
         }
 
-        rhythmLevelStartX = 0f;
-        rhythmLevelEndX = 100f;
+        int levelId = capturePreferences.getInt("geometry_dash_selected_level_id", 1);
+        if (levelId < 1 || levelId > 22) levelId = 1;
 
-        // The timeline is the entire overlay: no title, status text, or buttons.
+        float[] bounds = OfficialLevelLibrary.getLevelXBounds(this, levelId);
+        JSONArray events = OfficialLevelLibrary.getLevelEventSequence(this, levelId);
+        if (bounds == null || events == null || events.length() == 0) {
+            Toast.makeText(this,
+                    "Official level pattern is not loaded. Open Screen Analyzer again.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        rhythmLevelStartX = bounds[0];
+        rhythmLevelEndX = bounds[1];
+        lastProgressSampleX = Float.NaN;
+        lastProgressSampleAt = 0L;
+        estimatedWorldUnitsPerSecond =
+                GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND;
+
         geometryDashRhythmBarView = new GeometryDashRhythmBarView(this);
-        geometryDashRhythmBarView.clearLiveDetections();
+        geometryDashRhythmBarView.setLevelPattern(
+                events, rhythmLevelStartX, rhythmLevelEndX);
         geometryDashRhythmTitle = null;
         geometryDashRhythmStatus = null;
         rhythmFloatingCard = null;
@@ -645,11 +649,23 @@ public class OverlayService extends Service {
 
     private void configureGeometryDashRhythmBar() {
         if (geometryDashRhythmBarView == null) return;
-        rhythmLevelStartX = 0f;
-        rhythmLevelEndX = 100f;
-        geometryDashRhythmBarView.clearLiveDetections();
-        liveDetectionCount = 0;
-        lastLiveDetectionsAt = 0L;
+
+        int levelId = getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE)
+                .getInt("geometry_dash_selected_level_id", 1);
+        if (levelId < 1 || levelId > 22) return;
+
+        float[] bounds = OfficialLevelLibrary.getLevelXBounds(this, levelId);
+        JSONArray events = OfficialLevelLibrary.getLevelEventSequence(this, levelId);
+        if (bounds == null || events == null || events.length() == 0) return;
+
+        rhythmLevelStartX = bounds[0];
+        rhythmLevelEndX = bounds[1];
+        geometryDashRhythmBarView.setLevelPattern(
+                events, rhythmLevelStartX, rhythmLevelEndX);
+        estimatedWorldUnitsPerSecond =
+                GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND;
+        lastProgressSampleX = Float.NaN;
+        lastProgressSampleAt = 0L;
     }
 
     private void hideGeometryDashRhythmBar(boolean saveHiddenState) {
@@ -753,12 +769,47 @@ public class OverlayService extends Service {
         android.content.SharedPreferences preferences =
                 getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE);
         boolean captureActive = preferences.getBoolean("active", false);
-        long age = lastLiveDetectionsAt <= 0L ? Long.MAX_VALUE
-                : Math.max(0L, SystemClock.elapsedRealtime() - lastLiveDetectionsAt);
+        boolean progressDetected =
+                preferences.getBoolean("geometry_dash_progress_detected", false);
+        float progressPercent =
+                preferences.getFloat("geometry_dash_progress_percent", -1f);
+        long progressUpdatedAt =
+                preferences.getLong("geometry_dash_progress_updated_at", 0L);
+        long now = SystemClock.elapsedRealtime();
 
-        if (!captureActive || age > 1500L) {
-            geometryDashRhythmBarView.clearLiveDetections();
+        if (!captureActive || !progressDetected || progressPercent < 0f
+                || progressPercent > 100f || progressUpdatedAt <= 0L
+                || now - progressUpdatedAt > 2500L) {
+            geometryDashRhythmBarView.clearPlayerProgress();
+            return;
         }
+
+        float progressX = GeometryDashRhythmTrack.progressXFromPercent(
+                progressPercent, rhythmLevelStartX, rhythmLevelEndX);
+        if (!Float.isFinite(progressX)) {
+            geometryDashRhythmBarView.clearPlayerProgress();
+            return;
+        }
+
+        if (progressUpdatedAt != lastProgressSampleAt) {
+            if (Float.isFinite(lastProgressSampleX)) {
+                if (progressX + 60f < lastProgressSampleX) {
+                    // A confirmed level restart or checkpoint rewind resets the estimate.
+                    estimatedWorldUnitsPerSecond =
+                            GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND;
+                } else {
+                    estimatedWorldUnitsPerSecond = GeometryDashTiming.estimateSpeed(
+                            lastProgressSampleX, progressX,
+                            progressUpdatedAt - lastProgressSampleAt,
+                            estimatedWorldUnitsPerSecond);
+                }
+            }
+            lastProgressSampleX = progressX;
+            lastProgressSampleAt = progressUpdatedAt;
+        }
+
+        geometryDashRhythmBarView.setPlayerProgress(
+                progressX, estimatedWorldUnitsPerSecond);
     }
 
     private void saveOverlayPosition() {
