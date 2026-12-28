@@ -28,6 +28,7 @@ public class ScreenAnalyzerActivity extends Activity {
     private Spinner levelSpinner;
     private boolean launchGameAfterCapture;
     private boolean levelPatternsReady;
+    private boolean geometryImportStarted;
     private String levelPatternError = "Bundled rhythm schedules are unavailable.";
 
     private int dp(float value) {
@@ -61,9 +62,9 @@ public class ScreenAnalyzerActivity extends Activity {
 
         TextView description = new TextView(this);
         description.setText(
-                "Reference rhythm schedules for the 21 classic Geometry Dash Lite levels " +
-                "are already included in this app. Screen sharing tracks your progress " +
-                "so the schedule moves along the rhythm bar."
+                "Overlay Studio automatically checks the installed game for actual obstacle " +
+                "positions. If those files cannot be read, it falls back to bundled experimental " +
+                "timing schedules. Screen sharing tracks your progress along the rhythm bar."
         );
         description.setTextSize(14);
         description.setTextColor(0xFF58677D);
@@ -112,8 +113,8 @@ public class ScreenAnalyzerActivity extends Activity {
 
         TextView levelInfo = new TextView(this);
         levelInfo.setText(
-                "The selected level's reference schedule is bundled inside Overlay Studio. " +
-                "You do not need to import or copy level files from Geometry Dash."
+                "No manual import or file copying is needed. Overlay Studio checks the installed " +
+                "game data automatically and keeps a fallback schedule available."
         );
         levelInfo.setTextSize(12);
         levelInfo.setTextColor(0xFF58677D);
@@ -178,8 +179,44 @@ public class ScreenAnalyzerActivity extends Activity {
 
         levelPatternsReady = true;
         applyLevelSpinnerCount(supportedLevelCount);
-        updateStatus("Bundled rhythm schedules ready for all "
-                + supportedLevelCount + " classic Lite levels. No level import is required.");
+        updateStatus("Bundled schedules ready. Checking the installed game for exact obstacle positions...");
+        startOptionalLevelGeometryImport(supportedLevelCount);
+    }
+
+    /**
+     * Imports the official level geometry locally in the background. When this
+     * succeeds, the overlay switches from approximate timing schedules to actual
+     * obstacle coordinates. If Android cannot read the game assets, the bundled
+     * schedules remain available as an explicitly experimental fallback.
+     */
+    private void startOptionalLevelGeometryImport(int expectedLevelCount) {
+        if (geometryImportStarted) return;
+        geometryImportStarted = true;
+
+        OfficialLevelLibrary.Summary cached = OfficialLevelLibrary.getSummary(this);
+        if (cached != null && cached.levelsImported >= expectedLevelCount) {
+            updateStatus("Official level geometry is already cached. Obstacle-based cues are ready.");
+            notifyOverlayProfileChanged();
+            return;
+        }
+
+        Thread importer = new Thread(() -> {
+            OfficialLevelLibrary.ImportResult result =
+                    OfficialLevelLibrary.importFromInstalledGame(getApplicationContext());
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (result.success) {
+                    notifyOverlayProfileChanged();
+                    updateStatus("Loaded " + result.levelsImported
+                            + " official levels and " + result.totalObjects
+                            + " objects. Rhythm cues now use actual obstacle positions.");
+                } else {
+                    updateStatus("Using experimental bundled timing cues because the installed "
+                            + "level geometry could not be read: " + result.message);
+                }
+            });
+        }, "OverlayStudioLevelGeometryImport");
+        importer.start();
     }
 
     private void applyLevelSpinnerCount(int count) {
