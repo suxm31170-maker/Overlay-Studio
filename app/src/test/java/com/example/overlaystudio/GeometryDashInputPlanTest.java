@@ -33,6 +33,26 @@ public class GeometryDashInputPlanTest {
     }
 
     @Test
+    public void bundledSchedulesHaveNormalizedBoundsWithoutGameMapFiles() {
+        float[] bounds = GeometryDashInputPlan.getDefaultLevelBounds();
+        assertEquals(0f, bounds[0], 0.001f);
+        assertEquals(1000f, bounds[1], 0.001f);
+    }
+
+    @Test
+    public void mapsBundledPlanAcrossNormalizedProgressRange() {
+        String plan = "LEVEL 1\\ninput=10,1\\ninput=12,0\\n"
+                + "input=30,1\\ninput=32,0\\n";
+        List<GeometryDashInputPlan.Cue> cues = GeometryDashInputPlan.parsePlan(
+                plan, 1, GeometryDashInputPlan.DEFAULT_MINIMUM_X,
+                GeometryDashInputPlan.DEFAULT_MAXIMUM_X);
+        assertNotNull(cues);
+        assertEquals(2, cues.size());
+        assertEquals(312.5f, cues.get(0).x, 0.01f);
+        assertEquals(937.5f, cues.get(1).x, 0.01f);
+    }
+
+    @Test
     public void selectsOnlyRequestedLevelSection() {
         String plans = "LEVEL 1\ninput=1,1\ninput=3,0\n"
                 + "LEVEL 2\ninput=10,1\ninput=12,0\n";
