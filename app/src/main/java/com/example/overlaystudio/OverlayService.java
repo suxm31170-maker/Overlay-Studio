@@ -901,9 +901,9 @@ public class OverlayService extends Service {
                     long elapsedFromAnchor = Math.max(0L,
                             sampleUpdatedAt - progressAnchorAt);
                     float predictedAtSample = rhythmUsesImportedGeometry
-                            ? GeometryDashTiming.advanceProgress(
+                            ? Math.min(GeometryDashTiming.advanceProgress(
                                     progressAnchorX, estimatedWorldUnitsPerSecond,
-                                    elapsedFromAnchor)
+                                    elapsedFromAnchor), measuredX)
                             : GeometryDashProgressMotion.advanceProgress(
                                     progressAnchorX, estimatedWorldUnitsPerSecond,
                                     elapsedFromAnchor, measuredX, rhythmLevelEndX);
@@ -929,9 +929,9 @@ public class OverlayService extends Service {
         // Interpolate between percentage readings so each dot moves steadily
         // from right to left toward the fixed jump marker instead of stepping.
         float liveProgressX = rhythmUsesImportedGeometry
-                ? GeometryDashTiming.advanceProgress(
+                ? Math.min(GeometryDashTiming.advanceProgress(
                         progressAnchorX, estimatedWorldUnitsPerSecond,
-                        Math.max(0L, now - progressAnchorAt))
+                        Math.max(0L, now - progressAnchorAt)), lastProgressSampleX)
                 : GeometryDashProgressMotion.advanceProgress(
                         progressAnchorX, estimatedWorldUnitsPerSecond,
                         Math.max(0L, now - progressAnchorAt),
