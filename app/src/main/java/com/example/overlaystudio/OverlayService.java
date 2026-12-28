@@ -152,6 +152,15 @@ public class OverlayService extends Service {
         }
     };
 
+    // Retry map-backed window creation while capture is active. This handles
+    // Android finishing MediaProjection startup before the level cache is ready.
+    private final Runnable rhythmPatternRetry = new Runnable() {
+        @Override
+        public void run() {
+            refreshGeometryDashRhythmBar();
+        }
+    };
+
     private final Runnable timerTick = new Runnable() {
         @Override
         public void run() {
@@ -562,11 +571,13 @@ public class OverlayService extends Service {
 
         if (!ScreenCaptureService.PROFILE_GEOMETRY_DASH.equals(selectedProfile)
                 || !captureActive) {
+            handler.removeCallbacks(rhythmPatternRetry);
             removeGeometryDashRhythmWindow();
             return;
         }
 
         if (!visible) {
+            handler.removeCallbacks(rhythmPatternRetry);
             updateRhythmToggleButton();
             return;
         }
@@ -599,11 +610,11 @@ public class OverlayService extends Service {
         float[] bounds = OfficialLevelLibrary.getLevelXBounds(this, levelId);
         JSONArray events = OfficialLevelLibrary.getLevelEventSequence(this, levelId);
         if (bounds == null || events == null || events.length() == 0) {
-            Toast.makeText(this,
-                    "Official level pattern is not loaded. Open Screen Analyzer again.",
-                    Toast.LENGTH_LONG).show();
+            handler.removeCallbacks(rhythmPatternRetry);
+            handler.postDelayed(rhythmPatternRetry, 500L);
             return;
         }
+        handler.removeCallbacks(rhythmPatternRetry);
 
         rhythmLevelStartX = bounds[0];
         rhythmLevelEndX = bounds[1];
@@ -688,6 +699,7 @@ public class OverlayService extends Service {
     }
 
     private void hideGeometryDashRhythmBar(boolean saveHiddenState) {
+        handler.removeCallbacks(rhythmPatternRetry);
         handler.removeCallbacks(rhythmProgressTick);
         removeGeometryDashRhythmWindow();
         if (saveHiddenState) {
