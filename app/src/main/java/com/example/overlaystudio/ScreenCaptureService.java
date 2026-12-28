@@ -30,6 +30,10 @@ import com.google.mlkit.vision.text.TextRecognition;
 import com.google.mlkit.vision.text.TextRecognizer;
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.nio.ByteBuffer;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -89,6 +93,7 @@ public class ScreenCaptureService extends Service {
             new GeometryDashProgressStabilizer();
     private float latestBarProgressPercent = -1f;
     private float latestBarProgressConfidence;
+    private long lastLiveObstacleBroadcastAt;
     private boolean resourcesReleased = true;
 
     @Override
@@ -299,6 +304,7 @@ public class ScreenCaptureService extends Service {
                         GeometryDashObstacleDetector.detect(pixels, sampleWidth, sampleHeight);
                 latestObstacleSummary =
                         GeometryDashObstacleDetector.formatSummary(obstacleResult);
+                publishLiveObstacleDetections(obstacleResult, now);
             }
             framesInInterval++;
 
@@ -504,6 +510,34 @@ public class ScreenCaptureService extends Service {
         return sample;
     }
 
+    private void publishLiveObstacleDetections(
+            GeometryDashObstacleDetector.Result result, long now) {
+        if (now - lastLiveObstacleBroadcastAt < 140L) return;
+        lastLiveObstacleBroadcastAt = now;
+
+        JSONArray events = new JSONArray();
+        if (result != null && result.landscape) {
+            for (GeometryDashObstacleDetector.Detection detection : result.detections) {
+                try {
+                    JSONObject event = new JSONObject();
+                    event.put("x", detection.distancePercent(result.width));
+                    event.put("category", detection.type);
+                    event.put("label", detection.type);
+                    event.put("confidence", detection.confidence);
+                    events.put(event);
+                } catch (JSONException ignored) {
+                    // Skip malformed detection data; remaining cues are still useful.
+                }
+            }
+        }
+
+        Intent update = new Intent(
+                OverlayService.ACTION_GEOMETRY_DASH_LIVE_DETECTIONS);
+        update.setPackage(getPackageName());
+        update.putExtra(OverlayService.EXTRA_LIVE_DETECTIONS, events.toString());
+        sendBroadcast(update);
+    }
+
     private void publishMetrics() {
         if (latestMetrics == null) return;
         String status = String.format(Locale.getDefault(),
@@ -553,6 +587,7 @@ public class ScreenCaptureService extends Service {
         }
         scrollTracker.reset();
         progressStabilizer.reset();
+        lastLiveObstacleBroadcastAt = 0L;
 
         if (displayManager != null && displayListener != null) {
             try {
