@@ -119,12 +119,12 @@ public class ScreenAnalyzerActivity extends Activity {
         layout.addView(levelInfo);
 
         Button startButton = new Button(this);
-        startButton.setText("Start + open Geometry Dash");
+        startButton.setText("Start screen sharing");
         LinearLayout.LayoutParams startParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(54));
         startParams.topMargin = dp(20);
         layout.addView(startButton, startParams);
-        startButton.setOnClickListener(v -> startAndOpenGeometryDash());
+        startButton.setOnClickListener(v -> startScreenSharing());
 
         Button stopButton = new Button(this);
         stopButton.setText("Stop screen analysis");
@@ -192,17 +192,8 @@ public class ScreenAnalyzerActivity extends Activity {
         loader.start();
     }
 
-    private void startAndOpenGeometryDash() {
-        if (!levelPatternsReady) {
-            if (levelPatternsLoading) {
-                pendingStart = true;
-                updateStatus("Still loading the official level patterns. Start will continue automatically.");
-            } else {
-                updateStatus("Official patterns are unavailable: " + levelPatternError);
-                Toast.makeText(this, levelPatternError, Toast.LENGTH_LONG).show();
-            }
-            return;
-        }
+    private void startScreenSharing() {
+        // Capture is independent of game-package discovery and map import.
         selectedProfile = ScreenCaptureService.PROFILE_GEOMETRY_DASH;
 
         android.content.SharedPreferences preferences =
@@ -224,11 +215,10 @@ public class ScreenAnalyzerActivity extends Activity {
         boolean captureActive = preferences.getBoolean("active", false);
         if (captureActive) {
             startOverlayServiceIfAllowed();
-            launchGeometryDash();
+            updateStatus("Screen sharing is already active. Open Geometry Dash Lite manually.");
             return;
         }
-
-        launchGameAfterCapture = true;
+        launchGameAfterCapture = false;
         requestScreenCapture();
     }
 
@@ -271,12 +261,8 @@ public class ScreenAnalyzerActivity extends Activity {
             } else {
                 startService(serviceIntent);
             }
-            updateStatus("Starting live Geometry Dash analysis...");
-            if (launchGameAfterCapture) {
-                launchGameAfterCapture = false;
-                new Handler(Looper.getMainLooper()).postDelayed(
-                        this::launchGeometryDash, 700L);
-            }
+            launchGameAfterCapture = false;
+            updateStatus("Screen sharing started. Open Geometry Dash Lite manually.");
         } catch (RuntimeException error) {
             launchGameAfterCapture = false;
             Toast.makeText(this, "Could not start screen capture: " + error.getMessage(),
@@ -310,7 +296,7 @@ public class ScreenAnalyzerActivity extends Activity {
 
     private void startOverlayServiceIfAllowed() {
         if (!ScreenCaptureService.PROFILE_GEOMETRY_DASH.equals(selectedProfile)
-                || !levelPatternsReady) {
+) {
             return;
         }
         if (!Settings.canDrawOverlays(this)) {
