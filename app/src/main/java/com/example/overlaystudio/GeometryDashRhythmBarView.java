@@ -31,7 +31,7 @@ public final class GeometryDashRhythmBarView extends View {
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
-    private final List<Float> spikePositions = new ArrayList<>();
+    private final List<Float> spikePositions = new ArrayList<>();\n    private final List<Float> planTapPositions = new ArrayList<>();
     private final List<HoldInterval> holdIntervals = new ArrayList<>();
 
     /** A scheduled hold: press at startX and release at endX. */
@@ -95,6 +95,13 @@ public final class GeometryDashRhythmBarView extends View {
             // the player when to press; the trailing edge tells them when to release.
             String cueType = event.optString(
                     "cueType", event.optString("action", ""));
+            if ("TAP".equalsIgnoreCase(cueType)) {
+                double x = event.optDouble("x", Double.NaN);
+                if (Double.isFinite(x) && x >= minimumX && x <= maximumX) {
+                    planTapPositions.add((float) x);
+                }
+                continue;
+            }
             if ("HOLD".equalsIgnoreCase(cueType)) {
                 double startX = event.optDouble(
                         "startX", event.optDouble("x", Double.NaN));
@@ -170,6 +177,21 @@ public final class GeometryDashRhythmBarView extends View {
         canvas.drawLine(hitX, centerY - dp(12), hitX, centerY + dp(12), paint);
 
         if (!patternLoaded || !Float.isFinite(playerProgressX)) return;
+
+        for (float tapX : planTapPositions) {
+            float cueScreenX = GeometryDashRhythmTrack.cueScreenX(
+                    tapX, playerProgressX, width,
+                    HIT_LINE_RATIO, WORLD_UNITS_PER_WIDTH);
+            if (!Float.isFinite(cueScreenX)
+                    || cueScreenX < hitX - dp(2)
+                    || cueScreenX > right + dp(2)) {
+                continue;
+            }
+
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(DOT);
+            canvas.drawCircle(cueScreenX, centerY, dp(4.5f), paint);
+        }
 
         for (HoldInterval hold : holdIntervals) {
             float holdStartScreenX = GeometryDashRhythmTrack.cueScreenX(

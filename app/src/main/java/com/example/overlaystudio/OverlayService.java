@@ -608,7 +608,12 @@ public class OverlayService extends Service {
         if (levelId < 1 || levelId > 22) levelId = 1;
 
         float[] bounds = OfficialLevelLibrary.getLevelXBounds(this, levelId);
-        JSONArray events = OfficialLevelLibrary.getLevelEventSequence(this, levelId);
+        JSONArray events = GeometryDashInputPlan.loadEvents(
+                this, levelId, bounds == null ? Float.NaN : bounds[0],
+                bounds == null ? Float.NaN : bounds[1]);
+        if (events == null || events.length() == 0) {
+            events = OfficialLevelLibrary.getLevelEventSequence(this, levelId);
+        }
         if (bounds == null || events == null || events.length() == 0) {
             handler.removeCallbacks(rhythmPatternRetry);
             handler.postDelayed(rhythmPatternRetry, 500L);
@@ -679,7 +684,12 @@ public class OverlayService extends Service {
         if (levelId < 1 || levelId > 22) return;
 
         float[] bounds = OfficialLevelLibrary.getLevelXBounds(this, levelId);
-        JSONArray events = OfficialLevelLibrary.getLevelEventSequence(this, levelId);
+        JSONArray events = GeometryDashInputPlan.loadEvents(
+                this, levelId, bounds == null ? Float.NaN : bounds[0],
+                bounds == null ? Float.NaN : bounds[1]);
+        if (events == null || events.length() == 0) {
+            events = OfficialLevelLibrary.getLevelEventSequence(this, levelId);
+        }
         if (bounds == null || events == null || events.length() == 0) return;
 
         rhythmLevelStartX = bounds[0];
