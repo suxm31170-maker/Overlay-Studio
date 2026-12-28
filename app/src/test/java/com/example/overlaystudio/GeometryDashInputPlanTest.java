@@ -41,8 +41,8 @@ public class GeometryDashInputPlanTest {
 
     @Test
     public void mapsBundledPlanAcrossNormalizedProgressRange() {
-        String plan = "LEVEL 1\\ninput=10,1\\ninput=12,0\\n"
-                + "input=30,1\\ninput=32,0\\n";
+        String plan = "LEVEL 1\ninput=10,1\ninput=12,0\n"
+                + "input=30,1\ninput=32,0\n";
         List<GeometryDashInputPlan.Cue> cues = GeometryDashInputPlan.parsePlan(
                 plan, 1, GeometryDashInputPlan.DEFAULT_MINIMUM_X,
                 GeometryDashInputPlan.DEFAULT_MAXIMUM_X);
