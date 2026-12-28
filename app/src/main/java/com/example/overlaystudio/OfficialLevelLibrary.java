@@ -246,6 +246,7 @@ public final class OfficialLevelLibrary {
         Context gameContext = context.createPackageContext(appInfo.packageName, 0);
         String[] assetPaths = {
                 "Resources/LevelData.plist",
+                "resources/LevelData.plist",
                 "LevelData.plist",
                 "assets/Resources/LevelData.plist"
         };
@@ -254,7 +255,24 @@ public final class OfficialLevelLibrary {
                 InputStream input = gameContext.getAssets().open(assetPath);
                 return readBounded(input, MAX_PLIST_BYTES);
             } catch (IOException notFound) {
-                // Try the next known resource path, then inspect installed APK files.
+                // Try the next known resource path.
+            }
+        }
+
+        // Cocos2d builds have used slightly different resource-directory casing.
+        // Search only the common top-level resource folders, not the entire asset tree.
+        String[] roots = gameContext.getAssets().list("");
+        if (roots != null) {
+            for (String root : roots) {
+                if (!"resources".equalsIgnoreCase(root)) continue;
+                String[] children = gameContext.getAssets().list(root);
+                if (children == null) continue;
+                for (String child : children) {
+                    if ("LevelData.plist".equalsIgnoreCase(child)) {
+                        InputStream input = gameContext.getAssets().open(root + "/" + child);
+                        return readBounded(input, MAX_PLIST_BYTES);
+                    }
+                }
             }
         }
         return null;
