@@ -764,7 +764,10 @@ public final class OfficialLevelLibrary {
         // installed 2.2+ builds expose the complete GZIP/Base64 string. Do not
         // prepend the legacy header when it is already present.
         String encoded = truncatedBase64.trim().replaceAll("\\s+", "");
-        String completeBase64 = encoded.startsWith(OFFICIAL_PREFIX)
+        // GZIP headers can differ in their OS/flags bytes, so a complete
+        // stream is identified by the stable Base64 GZIP signature, not the
+        // one exact legacy prefix used by LevelData.plist.
+        String completeBase64 = encoded.startsWith("H4sI")
                 ? encoded : OFFICIAL_PREFIX + encoded;
 
         byte[] compressed = null;
