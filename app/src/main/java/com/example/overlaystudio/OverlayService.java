@@ -847,7 +847,8 @@ public class OverlayService extends Service {
                 || progressUpdatedAt <= 0L || now - progressUpdatedAt > 2200L
                 || samplePercent < 0f || samplePercent > 100f
                 || sampleUpdatedAt <= 0L) {
-            geometryDashRhythmBarView.clearPlayerProgress();
+            // Keep the last known position. Until OCR sees the HUD, the opening
+            // cues remain anchored at level start instead of disappearing.
             return;
         }
 
@@ -895,7 +896,8 @@ public class OverlayService extends Service {
         }
 
         if (!Float.isFinite(progressAnchorX) || progressAnchorAt <= 0L) {
-            geometryDashRhythmBarView.clearPlayerProgress();
+            // Keep the last known position. Until OCR sees the HUD, the opening
+            // cues remain anchored at level start instead of disappearing.
             return;
         }
 
