@@ -18,16 +18,18 @@ import java.util.Locale;
 /**
  * Loads bundled reference button schedules for the 21 official Lite levels.
  *
- * Schedules are expressed in Geometry Dash's 240 Hz physics ticks. This first
- * experiment maps tick fractions linearly onto imported level X bounds. The
- * mapping and the Windows-origin schedules are not verified against Lite on
- * Android, so they are reference cues rather than guaranteed clear instructions.
+ * Schedules are bundled in the APK and expressed in Geometry Dash's 240 Hz
+ * physics ticks. They map onto normalized progress coordinates so the bar does
+ * not need to import Geometry Dash's local level files. Windows-origin schedules
+ * remain experimental on Android/Lite and are not guaranteed clear instructions.
  */
 public final class GeometryDashInputPlan {
     private static final int FIRST_LEVEL = 1;
     private static final int LAST_LITE_LEVEL = 21;
     private static final int LEVELS_PER_ASSET = 3;
     private static final int TAP_MAX_HOLD_TICKS = 2;
+    public static final float DEFAULT_MINIMUM_X = 0f;
+    public static final float DEFAULT_MAXIMUM_X = 1000f;
 
     private GeometryDashInputPlan() { }
 
@@ -64,8 +66,39 @@ public final class GeometryDashInputPlan {
     }
 
     /**
+     * Returns a JSON cue sequence using normalized coordinates. This is the
+     * standard path for bundled Lite schedules and requires no installed-game
+     * level-file import.
+     */
+    public static JSONArray loadEvents(Context context, int levelId) {
+        return loadEvents(context, levelId, DEFAULT_MINIMUM_X, DEFAULT_MAXIMUM_X);
+    }
+
+    /**
+     * Checks every bundled Lite plan section before screen sharing is started.
+     * Each plan file is read once, and every supported level must parse.
+     */
+    public static boolean areAllLitePlansAvailable(Context context) {
+        if (context == null) return false;
+        for (int group = 1; group <= 7; group++) {
+            String assetPath = String.format(Locale.US,
+                    "geometry_dash_plans/plans_%02d.txt", group);
+            String contents = readPlanAsset(context, assetPath);
+            if (contents == null) return false;
+            int firstLevel = ((group - 1) * LEVELS_PER_ASSET) + 1;
+            int lastLevel = Math.min(LAST_LITE_LEVEL, firstLevel + LEVELS_PER_ASSET - 1);
+            for (int levelId = firstLevel; levelId <= lastLevel; levelId++) {
+                List<Cue> cues = parsePlan(contents, levelId,
+                        DEFAULT_MINIMUM_X, DEFAULT_MAXIMUM_X);
+                if (cues == null || cues.isEmpty()) return false;
+            }
+        }
+        return true;
+    }
+
+    /**
      * Returns a JSON cue sequence for an official Lite level, or null if its
-     * bundled plan cannot be loaded so the caller can use the object-guide fallback.
+     * bundled plan cannot be loaded.
      */
     public static JSONArray loadEvents(Context context, int levelId,
                                        float minimumX, float maximumX) {
@@ -78,6 +111,14 @@ public final class GeometryDashInputPlan {
         int assetGroup = ((levelId - 1) / LEVELS_PER_ASSET) + 1;
         String assetPath = String.format(Locale.US,
                 "geometry_dash_plans/plans_%02d.txt", assetGroup);
+        String contents = readPlanAsset(context, assetPath);
+        if (contents == null) return null;
+
+        List<Cue> cues = parsePlan(contents, levelId, minimumX, maximumX);
+        return toJsonArray(cues);
+    }
+
+    private static String readPlanAsset(Context context, String assetPath) {
         StringBuilder contents = new StringBuilder();
         try (InputStream input = context.getAssets().open(assetPath);
              BufferedReader reader = new BufferedReader(
@@ -86,12 +127,10 @@ public final class GeometryDashInputPlan {
             while ((line = reader.readLine()) != null) {
                 contents.append(line).append('\n');
             }
+            return contents.toString();
         } catch (IOException error) {
             return null;
         }
-
-        List<Cue> cues = parsePlan(contents.toString(), levelId, minimumX, maximumX);
-        return toJsonArray(cues);
     }
 
     /** Pure parser exposed to package tests without Android JSON dependencies. */
