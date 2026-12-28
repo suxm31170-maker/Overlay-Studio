@@ -69,6 +69,21 @@ public class OfficialLevelLibraryTest {
     }
 
     @Test
+    public void decodesCompleteGzipBase64LevelStringWithoutDuplicatingHeader() throws Exception {
+        String raw = "kA1,0,kA2,0;1,8,2,90,3,15;";
+        assertEquals(raw, OfficialLevelLibrary.decodeOfficialLevelString(
+                makeCompleteOfficialEncoding(raw)));
+    }
+
+    @Test
+    public void decodesStandardBase64AlphabetForCompleteLevelString() throws Exception {
+        String raw = "kA1,0,kA2,0;1,8,2,90,3,15;";
+        String complete = makeCompleteOfficialEncoding(raw)
+                .replace('-', '+').replace('_', '/');
+        assertEquals(raw, OfficialLevelLibrary.decodeOfficialLevelString(complete));
+    }
+
+    @Test
     public void extractsObjectIdsAndCoordinates() throws Exception {
         String raw = "kA1,0,kA2,0;1,8,2,90.5,3,15;1,1,2,180,3,-15;";
         OfficialLevelLibrary.ParsedLevel parsed =
@@ -199,6 +214,14 @@ public class OfficialLevelLibraryTest {
             }
         }
         return apk;
+    }
+
+    private String makeCompleteOfficialEncoding(String raw) throws Exception {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (GZIPOutputStream gzip = new GZIPOutputStream(bytes)) {
+            gzip.write(raw.getBytes(StandardCharsets.UTF_8));
+        }
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes.toByteArray());
     }
 
     private String makeOfficialEncoding(String raw) throws Exception {
