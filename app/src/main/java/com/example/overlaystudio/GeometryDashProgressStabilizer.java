@@ -2,10 +2,13 @@ package com.example.overlaystudio;
 
 /**
  * Prevents isolated OCR mistakes from moving the Geometry Dash rhythm lane
- * backwards. Forward progress is accepted immediately. A lower value is
- * treated as a retry only after a second, nearby low reading confirms it.
+ * backwards or skipping across the level on a single OCR mistake. Forward
+ * progress is rate-limited; a lower value is treated as a retry only after a
+ * second, nearby low reading confirms it.
  */
 public final class GeometryDashProgressStabilizer {
+    private static final float MAX_FORWARD_PERCENT_PER_SECOND = 10f;
+    private static final int MIN_FORWARD_STEP_ALLOWANCE = 2;
     private static final int RESET_CONFIRMATION_CEILING = 20;
     private static final int MIN_PROGRESS_BEFORE_RESET = 25;
     private static final int MAX_RESET_READING_DIFFERENCE = 12;
@@ -23,10 +26,20 @@ public final class GeometryDashProgressStabilizer {
     public synchronized int observe(int percent, long nowMs, long staleAfterMs) {
         if (percent < 0 || percent > 100 || nowMs < 0) return currentPercent;
 
-        boolean stale = currentPercent < 0 || lastAcceptedAt <= 0
-                || nowMs - lastAcceptedAt > Math.max(0L, staleAfterMs);
-        if (stale || percent >= currentPercent) {
+        if (currentPercent < 0) {
             accept(percent, nowMs);
+            return currentPercent;
+        }
+
+        if (percent >= currentPercent) {
+            long elapsed = Math.max(0L, nowMs - lastAcceptedAt);
+            int allowedStep = Math.max(MIN_FORWARD_STEP_ALLOWANCE,
+                    (int) Math.ceil(elapsed * MAX_FORWARD_PERCENT_PER_SECOND / 1000d));
+            if (percent - currentPercent <= allowedStep) {
+                accept(percent, nowMs);
+            }
+            // Ignore impossible forward jumps. As time passes, a genuine later
+            // reading can become reachable from the last accepted percentage.
             return currentPercent;
         }
 
