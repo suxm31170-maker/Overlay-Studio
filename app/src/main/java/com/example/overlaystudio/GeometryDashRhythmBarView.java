@@ -3,127 +3,156 @@ package com.example.overlaystudio;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.RectF;
-import android.util.AttributeSet;
 import android.view.View;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.Iterator;
 import java.util.List;
 
 /**
- * A compact, horizontal rhythm lane. Cues move toward a fixed hit line as the
- * supplied Geometry Dash world position advances.
+ * Minimal Geometry Dash timing lane: one fixed jump marker and dots for
+ * confirmed spike detections. The marker never moves; detected dots are
+ * tracked and smoothed between frames to reduce visual flicker.
  */
 public final class GeometryDashRhythmBarView extends View {
-    private static final float HIT_LINE_RATIO = 0.28f;
-    private static final float DEFAULT_WORLD_UNITS_PER_WIDTH = 360f;
+    private static final float HIT_LINE_RATIO = 0.24f;
+    private static final float PLAYER_SCREEN_X_PERCENT = 22f;
+    private static final float MATCH_TOLERANCE_PERCENT = 13f;
+    private static final int MAX_MISSED_FRAMES = 3;
 
-    private static final int BACKGROUND = 0xF0161E2B;
-    private static final int BORDER = 0xFF52627A;
-    private static final int TRACK = 0xFF75849A;
+    private static final int BACKGROUND = 0xD9161E2B;
+    private static final int BORDER = 0x9952627A;
+    private static final int TRACK = 0xFF9BAAC0;
     private static final int HIT_LINE = 0xFFFFD166;
-    private static final int HAZARD = 0xFFFF626D;
-    private static final int ORB = 0xFF62D6FF;
-    private static final int PAD = 0xFF65D69A;
-    private static final int PORTAL = 0xFFB99BFF;
-    private static final int TEXT = 0xFFE8EEF8;
-    private static final int MUTED = 0xFF9BAAC0;
+    private static final int DOT = 0xFFFFFFFF;
 
-    private static final class Cue {
+    private static final class DetectionPoint {
         final float x;
-        final String category;
-        final String label;
+        DetectionPoint(float x) { this.x = x; }
+    }
 
-        Cue(float x, String category, String label) {
-            this.x = x;
-            this.category = category;
-            this.label = label;
-        }
+    private static final class DotTrack {
+        float x;
+        int hits = 1;
+        int missedFrames;
+        DotTrack(float x) { this.x = x; }
     }
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
-    private final List<Cue> cues = new ArrayList<>();
-    private float progressX;
-    private float worldUnitsPerWidth = DEFAULT_WORLD_UNITS_PER_WIDTH;
-    private String emptyMessage = "Live obstacle scan starts when screen sharing is active.";
-    private boolean liveMode = false;
+    private final List<DotTrack> dotTracks = new ArrayList<>();
 
     public GeometryDashRhythmBarView(Context context) {
         super(context);
         init();
     }
 
-    public GeometryDashRhythmBarView(Context context, AttributeSet attrs) {
+    public GeometryDashRhythmBarView(Context context, android.util.AttributeSet attrs) {
         super(context, attrs);
         init();
     }
 
-    public GeometryDashRhythmBarView(Context context, AttributeSet attrs, int defStyleAttr) {
+    public GeometryDashRhythmBarView(
+            Context context, android.util.AttributeSet attrs, int defStyleAttr) {
         super(context, attrs, defStyleAttr);
         init();
     }
 
     private void init() {
         setLayerType(View.LAYER_TYPE_SOFTWARE, null);
-        setContentDescription("Geometry Dash scrolling rhythm bar preview");
-    }
-
-    public void setEvents(JSONArray events) {
-        liveMode = false;
-        setEventsInternal(events);
+        setContentDescription(
+                "Jump timing bar. The vertical line is the jump point; white dots are possible spikes ahead.");
     }
 
     /**
-     * Updates cues from objects detected in the current live game frame.
-     * Each event x value is a horizontal screen percentage from 0 to 100.
+     * Accept only spike detections. Match each new frame to existing dots,
+     * smooth its position, and briefly retain confirmed dots through missed
+     * frames so individual detector hiccups do not make the bar flicker.
      */
     public void setLiveDetections(JSONArray events) {
-        liveMode = true;
-        setEventsInternal(events);
-    }
-
-    private void setEventsInternal(JSONArray events) {
-        cues.clear();
+        List<DetectionPoint> detections = new ArrayList<>();
         if (events != null) {
-            int count = Math.min(events.length(), 6000);
+            int count = Math.min(events.length(), 128);
             for (int i = 0; i < count; i++) {
                 JSONObject event = events.optJSONObject(i);
-                if (event == null) continue;
+                if (event == null || !"SPIKE".equals(event.optString("category", ""))) {
+                    continue;
+                }
+
                 double rawX = event.optDouble("x", Double.NaN);
-                if (!Double.isFinite(rawX) || rawX < -1000000d || rawX > 100000000d) continue;
-                String category = event.optString("category", "UNKNOWN");
-                String label = event.optString("label", category);
-                cues.add(new Cue((float) rawX, category, label));
+                double confidence = event.optDouble("confidence", 0.6d);
+                if (!Double.isFinite(rawX) || rawX < PLAYER_SCREEN_X_PERCENT - 3f
+                        || rawX > 100d || confidence < 0.56d) {
+                    continue;
+                }
+                detections.add(new DetectionPoint((float) rawX));
+            }
+        }
+
+        Collections.sort(detections, Comparator.comparingDouble(point -> point.x));
+
+        // Remove near-identical boxes from the same frame.
+        List<DetectionPoint> unique = new ArrayList<>();
+        for (DetectionPoint point : detections) {
+            if (unique.isEmpty()
+                    || Math.abs(point.x - unique.get(unique.size() - 1).x) > 4.5f) {
+                unique.add(point);
+            }
+        }
+
+        boolean[] used = new boolean[unique.size()];
+        for (DotTrack track : dotTracks) {
+            int bestIndex = -1;
+            float bestDistance = MATCH_TOLERANCE_PERCENT;
+            for (int i = 0; i < unique.size(); i++) {
+                if (used[i]) continue;
+                float distance = Math.abs(track.x - unique.get(i).x);
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    bestIndex = i;
+                }
+            }
+
+            if (bestIndex >= 0) {
+                float nextX = unique.get(bestIndex).x;
+                // A little smoothing prevents detector box jitter while still
+                // letting an approaching obstacle move steadily toward '|'.
+                track.x = track.x * 0.58f + nextX * 0.42f;
+                track.hits = Math.min(8, track.hits + 1);
+                track.missedFrames = 0;
+                used[bestIndex] = true;
+            } else {
+                track.missedFrames++;
+            }
+        }
+
+        for (int i = 0; i < unique.size(); i++) {
+            if (!used[i]) dotTracks.add(new DotTrack(unique.get(i).x));
+        }
+
+        Iterator<DotTrack> iterator = dotTracks.iterator();
+        while (iterator.hasNext()) {
+            DotTrack track = iterator.next();
+            if (track.missedFrames > MAX_MISSED_FRAMES
+                    || (track.hits < 2 && track.missedFrames > 0)
+                    || track.x < PLAYER_SCREEN_X_PERCENT - 3f) {
+                iterator.remove();
             }
         }
         invalidate();
     }
 
-    public void setProgressX(float value) {
-        if (!Float.isFinite(value)) return;
-        progressX = value;
-        invalidate();
-    }
-
-    public float getProgressX() {
-        return progressX;
-    }
-
-    public void setWorldUnitsPerWidth(float value) {
-        if (!Float.isFinite(value) || value < 40f || value > 10000f) return;
-        worldUnitsPerWidth = value;
-        invalidate();
-    }
-
-    public void setEmptyMessage(String value) {
-        emptyMessage = value == null || value.trim().isEmpty()
-                ? "No rhythm cues are available." : value;
-        invalidate();
+    public void clearLiveDetections() {
+        if (!dotTracks.isEmpty()) {
+            dotTracks.clear();
+            invalidate();
+        }
     }
 
     @Override
@@ -135,153 +164,50 @@ public final class GeometryDashRhythmBarView extends View {
         if (width <= 0f || height <= 0f) return;
 
         rect.set(0f, 0f, width, height);
-        paint.setColor(BACKGROUND);
         paint.setStyle(Paint.Style.FILL);
-        canvas.drawRoundRect(rect, dp(13), dp(13), paint);
+        paint.setColor(BACKGROUND);
+        canvas.drawRoundRect(rect, dp(10), dp(10), paint);
 
-        paint.setColor(BORDER);
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(dp(1));
-        canvas.drawRoundRect(rect, dp(13), dp(13), paint);
+        paint.setColor(BORDER);
+        canvas.drawRoundRect(rect, dp(10), dp(10), paint);
         paint.setStyle(Paint.Style.FILL);
 
-        float centerY = height * 0.55f;
         float left = dp(12);
         float right = width - dp(12);
+        float centerY = height * 0.5f;
+        float hitX = left + (right - left) * HIT_LINE_RATIO;
 
+        // The timeline and jump marker have fixed positions at all times.
         paint.setColor(TRACK);
         paint.setStrokeWidth(dp(2));
         canvas.drawLine(left, centerY, right, centerY, paint);
 
-        for (int i = 1; i <= 3; i++) {
-            float tickX = left + (right - left) * (i / 4f);
-            paint.setColor(0x665D6C82);
-            paint.setStrokeWidth(dp(1));
-            canvas.drawLine(tickX, centerY - dp(12), tickX, centerY + dp(12), paint);
-        }
-
-        float hitX = width * HIT_LINE_RATIO;
         paint.setColor(HIT_LINE);
-        paint.setStrokeWidth(dp(2));
-        canvas.drawLine(hitX, dp(8), hitX, height - dp(8), paint);
+        paint.setStrokeWidth(dp(2.5f));
+        canvas.drawLine(hitX, centerY - dp(12), hitX, centerY + dp(12), paint);
 
-        Path target = new Path();
-        target.moveTo(hitX, dp(5));
-        target.lineTo(hitX - dp(5), dp(12));
-        target.lineTo(hitX + dp(5), dp(12));
-        target.close();
-        paint.setColor(HIT_LINE);
-        canvas.drawPath(target, paint);
-
-        paint.setTextSize(dp(9));
-        paint.setTypeface(android.graphics.Typeface.create(
-                android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD));
-        paint.setTextAlign(Paint.Align.CENTER);
-        paint.setColor(HIT_LINE);
-        canvas.drawText("HIT", hitX, height - dp(5), paint);
-
-        if (cues.isEmpty()) {
-            paint.setTextSize(dp(11));
-            paint.setTypeface(android.graphics.Typeface.DEFAULT);
-            paint.setTextAlign(Paint.Align.CENTER);
-            paint.setColor(MUTED);
-            canvas.drawText(emptyMessage, width / 2f, height * 0.35f, paint);
-            return;
-        }
-
-        boolean drewCue = false;
-        float iconY = centerY;
-        float visibleLeft = hitX - dp(16);
-        float visibleRight = right + dp(16);
-
-        for (Cue cue : cues) {
-            float x;
-            if (liveMode) {
-                float normalized = Math.max(0f, Math.min(100f, cue.x)) / 100f;
-                float playerAnchor = 0.22f;
-                float approach = (normalized - playerAnchor) / (1f - playerAnchor);
-                x = hitX + approach * (right - hitX);
-            } else {
-                x = GeometryDashRhythmTrack.cueScreenX(
-                        cue.x, progressX, width, HIT_LINE_RATIO, worldUnitsPerWidth);
+        // Only confirmed detections become dots. Their positions are sorted
+        // naturally by the rendering order, never by changing labels/layout.
+        List<DotTrack> visible = new ArrayList<>();
+        for (DotTrack track : dotTracks) {
+            if (track.hits >= 2 && track.missedFrames <= MAX_MISSED_FRAMES) {
+                visible.add(track);
             }
-            if (x < visibleLeft || x > visibleRight) continue;
-            drewCue = true;
-            drawCue(canvas, cue, x, iconY);
         }
+        Collections.sort(visible, Comparator.comparingDouble(track -> track.x));
 
-        if (!drewCue) {
-            paint.setTextSize(dp(10));
-            paint.setTypeface(android.graphics.Typeface.DEFAULT);
-            paint.setTextAlign(Paint.Align.CENTER);
-            paint.setColor(MUTED);
-            canvas.drawText("No upcoming cues in this section", width * 0.66f,
-                    height * 0.35f, paint);
-        }
-    }
+        for (DotTrack track : visible) {
+            float approach = (track.x - PLAYER_SCREEN_X_PERCENT)
+                    / (100f - PLAYER_SCREEN_X_PERCENT);
+            float x = hitX + approach * (right - hitX);
+            if (x < hitX - dp(2) || x > right + dp(2)) continue;
 
-    private void drawCue(Canvas canvas, Cue cue, float x, float y) {
-        String category = cue.category == null ? "" : cue.category;
-        int color;
-        String shortLabel;
-        if (category.equals("SPIKE")) {
-            color = HAZARD;
-            shortLabel = "JUMP";
-        } else if (category.equals("SAW")) {
-            color = HAZARD;
-            shortLabel = "CHECK";
-        } else if (category.endsWith("_ORB")) {
-            color = ORB;
-            shortLabel = "ORB";
-        } else if (category.endsWith("_PAD")) {
-            color = PAD;
-            shortLabel = "PAD";
-        } else if (category.contains("PORTAL") || category.startsWith("SPEED_")
-                || category.startsWith("GRAVITY_")) {
-            color = PORTAL;
-            shortLabel = "SHIFT";
-        } else if (category.equals("BLOCK")) {
-            color = TEXT;
-            shortLabel = "CHECK";
-        } else {
-            color = TEXT;
-            shortLabel = "CUE";
-        }
-
-        float radius = dp(7);
-        paint.setColor(color);
-        paint.setStyle(Paint.Style.FILL);
-
-        if (category.equals("SPIKE")) {
-            Path triangle = new Path();
-            triangle.moveTo(x, y - radius - dp(2));
-            triangle.lineTo(x - radius, y + radius);
-            triangle.lineTo(x + radius, y + radius);
-            triangle.close();
-            canvas.drawPath(triangle, paint);
-        } else if (category.equals("SAW") || category.endsWith("_ORB")) {
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(dp(2.5f));
-            canvas.drawCircle(x, y, radius, paint);
+            paint.setColor(DOT);
             paint.setStyle(Paint.Style.FILL);
-            canvas.drawCircle(x, y, dp(2), paint);
-        } else if (category.endsWith("_PAD")) {
-            rect.set(x - radius, y - dp(5), x + radius, y + dp(5));
-            canvas.drawRoundRect(rect, dp(3), dp(3), paint);
-        } else {
-            rect.set(x - dp(4), y - dp(10), x + dp(4), y + dp(10));
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(dp(2));
-            canvas.drawRoundRect(rect, dp(4), dp(4), paint);
-            paint.setStyle(Paint.Style.FILL);
+            canvas.drawCircle(x, centerY, dp(4.5f), paint);
         }
-
-        paint.setTextAlign(Paint.Align.CENTER);
-        paint.setTextSize(dp(8));
-        paint.setTypeface(android.graphics.Typeface.create(
-                android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD));
-        paint.setColor(color);
-        canvas.drawText(shortLabel, x, y + dp(23), paint);
     }
 
     private float dp(float value) {

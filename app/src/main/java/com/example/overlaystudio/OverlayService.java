@@ -589,81 +589,40 @@ public class OverlayService extends Service {
             return;
         }
 
-        int levelId = capturePreferences.getInt("geometry_dash_selected_level_id", 1);
-        if (levelId < 1 || levelId > 22) levelId = 1;
-        // The live bar does not depend on a cached copy of the level.
         rhythmLevelStartX = 0f;
         rhythmLevelEndX = 100f;
 
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(10), dp(7), dp(10), dp(7));
-        card.setBackground(roundedBackground(DEFAULT_CARD_COLOR, Color.rgb(90, 135, 230)));
-        card.setElevation(dp(10));
-        rhythmFloatingCard = card;
-
-        LinearLayout header = new LinearLayout(this);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-
-        TextView dragHandle = makeText("⠿", 20, Color.LTGRAY);
-        dragHandle.setGravity(Gravity.CENTER);
-        dragHandle.setContentDescription("Drag rhythm bar to move it");
-        header.addView(dragHandle, new LinearLayout.LayoutParams(dp(32), dp(34)));
-
-        geometryDashRhythmTitle = makeText(
-                OfficialLevelLibrary.getClassicLevelName(levelId), 11, Color.WHITE);
-        geometryDashRhythmTitle.setTypeface(null, android.graphics.Typeface.BOLD);
-        geometryDashRhythmTitle.setSingleLine(true);
-        geometryDashRhythmTitle.setMaxLines(1);
-        header.addView(geometryDashRhythmTitle,
-                new LinearLayout.LayoutParams(0, dp(34), 1f));
-
-        Button close = makeButton("×");
-        close.setContentDescription("Hide rhythm bar");
-        close.setMinWidth(dp(38));
-        close.setPadding(0, 0, 0, 0);
-        header.addView(close, new LinearLayout.LayoutParams(dp(40), dp(34)));
-        close.setOnClickListener(v -> hideGeometryDashRhythmBar(true));
-        card.addView(header);
-
+        // The timeline is the entire overlay: no title, status text, or buttons.
         geometryDashRhythmBarView = new GeometryDashRhythmBarView(this);
-        geometryDashRhythmBarView.setLiveDetections(new JSONArray());
-        geometryDashRhythmBarView.setEmptyMessage(
-                "Start screen analysis to detect live obstacles.");
-        geometryDashRhythmBarView.setProgressX(0f);
-        card.addView(geometryDashRhythmBarView, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(88)));
-
-        geometryDashRhythmStatus = makeText(
-                "READY • tap Start + open Geometry Dash.", 10, Color.WHITE);
-        geometryDashRhythmStatus.setPadding(dp(2), dp(3), dp(2), 0);
-        card.addView(geometryDashRhythmStatus);
+        geometryDashRhythmBarView.clearLiveDetections();
+        geometryDashRhythmTitle = null;
+        geometryDashRhythmStatus = null;
+        rhythmFloatingCard = null;
 
         int screenWidth = getResources().getDisplayMetrics().widthPixels;
         int screenHeight = getResources().getDisplayMetrics().heightPixels;
         int defaultX = dp(12);
-        // Keep the bar near the top so it remains visible when Geometry Dash
-        // rotates the phone from portrait into landscape.
         int defaultY = dp(84);
         android.content.SharedPreferences positionPreferences =
                 getSharedPreferences(RHYTHM_PREFS, MODE_PRIVATE);
 
+        int barWidth = Math.min(dp(460), Math.max(dp(220), screenWidth - dp(24)));
         rhythmFloatingParams = new LayoutParams(
-                Math.min(dp(340), Math.max(dp(180), screenWidth - dp(24))),
-                LayoutParams.WRAP_CONTENT,
+                barWidth,
+                dp(38),
                 LayoutParams.TYPE_APPLICATION_OVERLAY,
                 LayoutParams.FLAG_NOT_FOCUSABLE | LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
         rhythmFloatingParams.gravity = Gravity.TOP | Gravity.START;
         rhythmFloatingParams.x = Math.max(0, Math.min(
-                Math.max(0, screenWidth - dp(180)),
+                Math.max(0, screenWidth - barWidth),
                 positionPreferences.getInt("x", defaultX)));
         rhythmFloatingParams.y = Math.max(0, Math.min(
-                Math.max(0, screenHeight - dp(130)),
+                Math.max(0, screenHeight - dp(38)),
                 positionPreferences.getInt("y", defaultY)));
 
-        attachRhythmDragHandle(dragHandle);
-        rhythmFloatingView = card;
+        attachRhythmDragHandle(geometryDashRhythmBarView);
+        rhythmFloatingView = geometryDashRhythmBarView;
         try {
             windowManager.addView(rhythmFloatingView, rhythmFloatingParams);
             getSharedPreferences(RHYTHM_PREFS, MODE_PRIVATE).edit()
@@ -686,24 +645,11 @@ public class OverlayService extends Service {
 
     private void configureGeometryDashRhythmBar() {
         if (geometryDashRhythmBarView == null) return;
-        android.content.SharedPreferences capturePreferences =
-                getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE);
-        int levelId = capturePreferences.getInt("geometry_dash_selected_level_id", 1);
-        if (levelId < 1 || levelId > 22) levelId = 1;
-
         rhythmLevelStartX = 0f;
         rhythmLevelEndX = 100f;
-        geometryDashRhythmTitle.setText(
-                OfficialLevelLibrary.getClassicLevelName(levelId));
-        geometryDashRhythmBarView.setLiveDetections(new JSONArray());
-        geometryDashRhythmBarView.setEmptyMessage(
-                "Start screen analysis to detect live obstacles.");
+        geometryDashRhythmBarView.clearLiveDetections();
         liveDetectionCount = 0;
         lastLiveDetectionsAt = 0L;
-        if (geometryDashRhythmStatus != null) {
-            geometryDashRhythmStatus.setText(
-                    "Waiting for live Geometry Dash screen analysis.");
-        }
     }
 
     private void hideGeometryDashRhythmBar(boolean saveHiddenState) {
@@ -768,10 +714,10 @@ public class OverlayService extends Service {
                         if (moved) {
                             int width = getResources().getDisplayMetrics().widthPixels;
                             int height = getResources().getDisplayMetrics().heightPixels;
-                            int viewWidth = rhythmFloatingCard.getWidth() > 0
-                                    ? rhythmFloatingCard.getWidth() : dp(340);
-                            int viewHeight = rhythmFloatingCard.getHeight() > 0
-                                    ? rhythmFloatingCard.getHeight() : dp(130);
+                            int viewWidth = rhythmFloatingView.getWidth() > 0
+                                    ? rhythmFloatingView.getWidth() : dp(320);
+                            int viewHeight = rhythmFloatingView.getHeight() > 0
+                                    ? rhythmFloatingView.getHeight() : dp(38);
                             rhythmFloatingParams.x = Math.max(0, Math.min(
                                     Math.max(0, width - viewWidth),
                                     initialX + Math.round(dx)));
@@ -802,7 +748,7 @@ public class OverlayService extends Service {
     }
 
     private void updateGeometryDashRhythmBar() {
-        if (geometryDashRhythmBarView == null || geometryDashRhythmStatus == null) return;
+        if (geometryDashRhythmBarView == null) return;
 
         android.content.SharedPreferences preferences =
                 getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE);
@@ -810,20 +756,9 @@ public class OverlayService extends Service {
         long age = lastLiveDetectionsAt <= 0L ? Long.MAX_VALUE
                 : Math.max(0L, SystemClock.elapsedRealtime() - lastLiveDetectionsAt);
 
-        if (!captureActive) {
-            geometryDashRhythmStatus.setText(
-                    "READY • tap Start + open Geometry Dash to begin live scanning.");
-            return;
+        if (!captureActive || age > 1500L) {
+            geometryDashRhythmBarView.clearLiveDetections();
         }
-        if (age > 1500L) {
-            geometryDashRhythmBarView.setLiveDetections(new JSONArray());
-            geometryDashRhythmBarView.setEmptyMessage("Scanning live game screen...");
-            geometryDashRhythmStatus.setText("LIVE • waiting for the next game frame");
-            return;
-        }
-        geometryDashRhythmStatus.setText(liveDetectionCount == 0
-                ? "LIVE • scanning for obstacles"
-                : "LIVE • " + liveDetectionCount + " possible objects detected");
     }
 
     private void saveOverlayPosition() {
@@ -1108,10 +1043,14 @@ public class OverlayService extends Service {
         if (rhythmFloatingView == null || rhythmFloatingParams == null) return;
         int width = getResources().getDisplayMetrics().widthPixels;
         int height = getResources().getDisplayMetrics().heightPixels;
+        int viewWidth = rhythmFloatingView.getWidth() > 0
+                ? rhythmFloatingView.getWidth() : dp(320);
+        int viewHeight = rhythmFloatingView.getHeight() > 0
+                ? rhythmFloatingView.getHeight() : dp(38);
         rhythmFloatingParams.x = Math.max(0, Math.min(
-                Math.max(0, width - dp(180)), rhythmFloatingParams.x));
-        rhythmFloatingParams.y = Math.max(dp(48), Math.min(
-                Math.max(dp(48), height - dp(130)), rhythmFloatingParams.y));
+                Math.max(0, width - viewWidth), rhythmFloatingParams.x));
+        rhythmFloatingParams.y = Math.max(0, Math.min(
+                Math.max(0, height - viewHeight), rhythmFloatingParams.y));
         try {
             windowManager.updateViewLayout(rhythmFloatingView, rhythmFloatingParams);
         } catch (IllegalArgumentException | WindowManager.BadTokenException ignored) {
