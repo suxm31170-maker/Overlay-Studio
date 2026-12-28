@@ -607,11 +607,13 @@ public class OverlayService extends Service {
         int levelId = capturePreferences.getInt("geometry_dash_selected_level_id", 1);
         if (levelId < 1 || levelId > 22) levelId = 1;
 
-        float[] bounds = OfficialLevelLibrary.getLevelXBounds(this, levelId);
-        JSONArray events = GeometryDashInputPlan.loadEvents(
-                this, levelId, bounds == null ? Float.NaN : bounds[0],
-                bounds == null ? Float.NaN : bounds[1]);
-        if (events == null || events.length() == 0) {
+        // Bundled Lite plans use normalized progress coordinates. Actual game
+        // files are optional and are not required to display the bundled rhythm cues.
+        float[] bounds = getRhythmLevelBounds(levelId);
+        JSONArray events = bounds == null ? null : GeometryDashInputPlan.loadEvents(
+                this, levelId, bounds[0], bounds[1]);
+        if ((events == null || events.length() == 0)
+                && OfficialLevelLibrary.getLevelXBounds(this, levelId) != null) {
             events = OfficialLevelLibrary.getLevelEventSequence(this, levelId);
         }
         if (bounds == null || events == null || events.length() == 0) {
@@ -676,6 +678,20 @@ public class OverlayService extends Service {
         }
     }
 
+    /**
+     * Prefer real map bounds when the optional local cache exists. For the
+     * bundled Lite plans, normalized bounds let progress percentage drive the
+     * cue lane without reading or importing Geometry Dash's own level files.
+     */
+    private float[] getRhythmLevelBounds(int levelId) {
+        float[] importedBounds = OfficialLevelLibrary.getLevelXBounds(this, levelId);
+        if (importedBounds != null) return importedBounds;
+        if (levelId >= 1 && levelId <= OfficialLevelLibrary.LITE_CLASSIC_LEVEL_COUNT) {
+            return GeometryDashInputPlan.getDefaultLevelBounds();
+        }
+        return null;
+    }
+
     private void configureGeometryDashRhythmBar() {
         if (geometryDashRhythmBarView == null) return;
 
@@ -683,11 +699,11 @@ public class OverlayService extends Service {
                 .getInt("geometry_dash_selected_level_id", 1);
         if (levelId < 1 || levelId > 22) return;
 
-        float[] bounds = OfficialLevelLibrary.getLevelXBounds(this, levelId);
-        JSONArray events = GeometryDashInputPlan.loadEvents(
-                this, levelId, bounds == null ? Float.NaN : bounds[0],
-                bounds == null ? Float.NaN : bounds[1]);
-        if (events == null || events.length() == 0) {
+        float[] bounds = getRhythmLevelBounds(levelId);
+        JSONArray events = bounds == null ? null : GeometryDashInputPlan.loadEvents(
+                this, levelId, bounds[0], bounds[1]);
+        if ((events == null || events.length() == 0)
+                && OfficialLevelLibrary.getLevelXBounds(this, levelId) != null) {
             events = OfficialLevelLibrary.getLevelEventSequence(this, levelId);
         }
         if (bounds == null || events == null || events.length() == 0) return;
