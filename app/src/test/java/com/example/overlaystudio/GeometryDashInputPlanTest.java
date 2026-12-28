@@ -62,7 +62,7 @@ public class GeometryDashInputPlanTest {
     }
     @Test
     public void preservesFinalPressWhenReferencePlanEndsWhileHeld() {
-        String plan = "LEVEL 8\\ninput=10,1\\ninput=12,0\\ninput=20,1\\n";
+        String plan = "LEVEL 8\ninput=10,1\ninput=12,0\ninput=20,1\n";
         List<GeometryDashInputPlan.Cue> cues =
                 GeometryDashInputPlan.parsePlan(plan, 8, 0f, 100f);
         assertNotNull(cues);
