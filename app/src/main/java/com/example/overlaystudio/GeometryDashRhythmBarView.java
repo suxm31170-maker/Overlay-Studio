@@ -32,6 +32,18 @@ public final class GeometryDashRhythmBarView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
     private final List<Float> spikePositions = new ArrayList<>();
+    private final List<HoldInterval> holdIntervals = new ArrayList<>();
+
+    /** A scheduled hold: press at startX and release at endX. */
+    private static final class HoldInterval {
+        final float startX;
+        final float endX;
+
+        HoldInterval(float startX, float endX) {
+            this.startX = startX;
+            this.endX = endX;
+        }
+    }
 
     private float levelStartX;
     private float levelEndX;
@@ -59,12 +71,13 @@ public final class GeometryDashRhythmBarView extends View {
     private void init() {
         setLayerType(View.LAYER_TYPE_SOFTWARE, null);
         setContentDescription(
-                "Jump timing bar. The fixed vertical line is when to jump; white dots are calculated from the selected official level.");
+                "Timing bar. White dots mark tap cues. Longer white dashes mark scheduled holds: press when the dash starts at the line and release when it ends.");
     }
 
-    /** Loads spike X coordinates from the selected official level's event sequence. */
+    /** Loads tap points and explicit press-to-release intervals from the level cue sequence. */
     public void setLevelPattern(JSONArray events, float minimumX, float maximumX) {
         spikePositions.clear();
+        holdIntervals.clear();
         patternLoaded = false;
         playerProgressX = Float.NaN;
 
@@ -76,9 +89,25 @@ public final class GeometryDashRhythmBarView extends View {
 
         for (int i = 0; i < events.length(); i++) {
             JSONObject event = events.optJSONObject(i);
-            if (event == null || !"SPIKE".equals(event.optString("category", ""))) {
+            if (event == null) continue;
+
+            // A hold cue must contain both boundaries. The leading edge tells
+            // the player when to press; the trailing edge tells them when to release.
+            String cueType = event.optString(
+                    "cueType", event.optString("action", ""));
+            if ("HOLD".equalsIgnoreCase(cueType)) {
+                double startX = event.optDouble(
+                        "startX", event.optDouble("x", Double.NaN));
+                double endX = event.optDouble("endX", Double.NaN);
+                if (Double.isFinite(startX) && Double.isFinite(endX)
+                        && startX >= minimumX && endX <= maximumX
+                        && endX > startX) {
+                    holdIntervals.add(new HoldInterval((float) startX, (float) endX));
+                }
                 continue;
             }
+
+            if (!"SPIKE".equals(event.optString("category", ""))) continue;
             double x = event.optDouble("x", Double.NaN);
             if (Double.isFinite(x) && x >= minimumX && x <= maximumX) {
                 spikePositions.add((float) x);
@@ -141,6 +170,31 @@ public final class GeometryDashRhythmBarView extends View {
         canvas.drawLine(hitX, centerY - dp(12), hitX, centerY + dp(12), paint);
 
         if (!patternLoaded || !Float.isFinite(playerProgressX)) return;
+
+        for (HoldInterval hold : holdIntervals) {
+            float holdStartScreenX = GeometryDashRhythmTrack.cueScreenX(
+                    hold.startX, playerProgressX, width,
+                    HIT_LINE_RATIO, WORLD_UNITS_PER_WIDTH);
+            float holdWidth = GeometryDashRhythmTrack.cueScreenWidth(
+                    hold.startX, hold.endX, width,
+                    HIT_LINE_RATIO, WORLD_UNITS_PER_WIDTH);
+            float holdEndScreenX = holdStartScreenX + holdWidth;
+            if (!Float.isFinite(holdStartScreenX) || !Float.isFinite(holdEndScreenX)
+                    || holdEndScreenX < left || holdStartScreenX > right) {
+                continue;
+            }
+
+            // Clip at the lane edges without changing the interval's timing.
+            rect.set(
+                    Math.max(left, holdStartScreenX),
+                    centerY - dp(3.5f),
+                    Math.min(right, holdEndScreenX),
+                    centerY + dp(3.5f));
+            if (rect.width() <= 0f) continue;
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(DOT);
+            canvas.drawRoundRect(rect, dp(3.5f), dp(3.5f), paint);
+        }
 
         for (float spikeX : spikePositions) {
             float jumpCueX = GeometryDashTiming.jumpCueWorldX(

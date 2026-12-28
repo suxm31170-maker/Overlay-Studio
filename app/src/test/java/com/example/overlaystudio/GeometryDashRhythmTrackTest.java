@@ -69,4 +69,24 @@ public class GeometryDashRhythmTrackTest {
         assertTrue(Float.isNaN(GeometryDashRhythmTrack.cueScreenX(
                 50f, 10f, 0f, 0.28f, 360f)));
     }
+    @Test
+    public void longerHoldIntervalProducesLongerDash() {
+        float shortHold = GeometryDashRhythmTrack.cueScreenWidth(
+                100f, 130f, 400f, 0.28f, 360f);
+        float longHold = GeometryDashRhythmTrack.cueScreenWidth(
+                100f, 190f, 400f, 0.28f, 360f);
+
+        assertEquals(24f, shortHold, 0.001f);
+        assertEquals(72f, longHold, 0.001f);
+        assertTrue(longHold > shortHold);
+    }
+
+    @Test
+    public void invalidHoldIntervalsDoNotProduceDashWidths() {
+        assertTrue(Float.isNaN(GeometryDashRhythmTrack.cueScreenWidth(
+                200f, 100f, 400f, 0.28f, 360f)));
+        assertTrue(Float.isNaN(GeometryDashRhythmTrack.cueScreenWidth(
+                100f, 200f, 0f, 0.28f, 360f)));
+    }
+
 }

@@ -26,6 +26,24 @@ public final class GeometryDashRhythmTrack {
     }
 
     /**
+     * Converts a press-to-release world interval into its visible horizontal width.
+     * The interval is drawn as a dash: its left edge is the press cue and its
+     * right edge is the release cue.
+     */
+    public static float cueScreenWidth(float startX, float endX, float viewWidth,
+                                       float hitLineRatio, float worldUnitsPerWidth) {
+        if (!Float.isFinite(startX) || !Float.isFinite(endX) || endX <= startX
+                || !Float.isFinite(viewWidth) || viewWidth <= 0f
+                || !Float.isFinite(hitLineRatio)
+                || !Float.isFinite(worldUnitsPerWidth) || worldUnitsPerWidth <= 0f) {
+            return Float.NaN;
+        }
+        float safeRatio = Math.max(0f, Math.min(0.95f, hitLineRatio));
+        float usableWidth = viewWidth * (1f - safeRatio);
+        return (endX - startX) * usableWidth / worldUnitsPerWidth;
+    }
+
+    /**
      * Maps Geometry Dash's visible completion percentage to the imported level X range.
      * The result is approximate until the HUD percentage detector is calibrated on-device.
      */
