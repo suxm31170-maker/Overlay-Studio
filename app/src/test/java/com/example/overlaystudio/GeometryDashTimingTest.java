@@ -48,6 +48,26 @@ public class GeometryDashTimingTest {
     }
 
     @Test
+    public void normalizedProgressUsesTheCorrectSlowDefaultSpeed() {
+        assertEquals(10f, GeometryDashProgressMotion.DEFAULT_NORMALIZED_UNITS_PER_SECOND,
+                0.001f);
+        assertEquals(20f, GeometryDashProgressMotion.advanceProgress(
+                100f, 10f, 1000L, 100f, 1000f), 0.001f);
+    }
+
+    @Test
+    public void normalizedProgressCannotRunFarAheadOfTheLatestHudReading() {
+        assertEquals(112f, GeometryDashProgressMotion.advanceProgress(
+                100f, 60f, 2500L, 100f, 1000f), 0.001f);
+    }
+
+    @Test
+    public void normalizedSpeedEstimateSmoothsPercentageQuantization() {
+        float speed = GeometryDashProgressMotion.estimateSpeed(100f, 110f, 1000L, 10f);
+        assertEquals(12.5f, speed, 0.001f);
+    }
+
+    @Test
     public void invalidCueInputsReturnNaN() {
         assertTrue(Float.isNaN(GeometryDashTiming.jumpCueWorldX(Float.NaN, 300f)));
         assertTrue(Float.isNaN(GeometryDashTiming.jumpCueWorldX(100f, 0f)));
