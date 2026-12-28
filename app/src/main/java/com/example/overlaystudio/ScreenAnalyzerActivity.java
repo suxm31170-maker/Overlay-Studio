@@ -164,8 +164,8 @@ public class ScreenAnalyzerActivity extends Activity {
     }
 
     private void loadBundledRhythmSchedules() {
-        // The rhythm schedules ship inside the APK. Do not inspect, decode, or
-        // import Geometry Dash's installed level files just to enable the bar.
+        // Bundled schedules are always available as a fallback. Exact game-map
+        // import is attempted separately so it can never block screen sharing.
         int supportedLevelCount = Math.min(
                 OfficialLevelLibrary.getExpectedClassicLevelCount(this),
                 OfficialLevelLibrary.LITE_CLASSIC_LEVEL_COUNT);
