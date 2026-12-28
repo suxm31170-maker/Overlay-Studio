@@ -47,6 +47,14 @@ public class GeometryDashPercentageReaderTest {
     }
 
     @Test
+    public void acceptsBareNumberOnlyInDedicatedHudCrop() {
+        assertEquals(42, GeometryDashPercentageReader.parseHudPercent("42"));
+        assertEquals(7, GeometryDashPercentageReader.parseHudPercent("Level 7 %"));
+        assertEquals(-1, GeometryDashPercentageReader.parseHudPercent("Level 7"));
+        assertEquals(-1, GeometryDashPercentageReader.parseHudPercent("101"));
+    }
+
+    @Test
     public void handlesNullAndEmptyInput() {
         assertEquals(-1, GeometryDashPercentageReader.parsePercent(null));
         assertEquals(-1, GeometryDashPercentageReader.parsePercent(""));
