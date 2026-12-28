@@ -10,6 +10,7 @@ import java.util.Base64;
 import java.util.zip.GZIPOutputStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+import java.util.Map;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
@@ -134,6 +135,57 @@ public class OfficialLevelLibraryTest {
             baseApk.delete();
             splitApk.delete();
         }
+    }
+
+    @Test
+    public void readsNumericGzipLevelFilesFromModernApkResources() throws Exception {
+        byte[] firstLevel = gzipLevel(
+                "kA1,0,kA2,0;1,8,2,90,3,15;1,1,2,180,3,-15;");
+        byte[] lastLiteLevel = gzipLevel(
+                "kA1,0,kA2,0;1,8,2,210,3,15;");
+
+        File apk = File.createTempFile("gd-modern-levels", ".apk");
+        try (ZipOutputStream zip = new ZipOutputStream(new FileOutputStream(apk))) {
+            zip.putNextEntry(new ZipEntry("assets/Resources/levels/1.txt"));
+            zip.write(firstLevel);
+            zip.closeEntry();
+
+            zip.putNextEntry(new ZipEntry("assets/Resources/LeVeLs/21.TXT"));
+            zip.write(lastLiteLevel);
+            zip.closeEntry();
+
+            // A numeric text file outside the levels directory must not be accepted.
+            zip.putNextEntry(new ZipEntry("assets/Resources/other/2.txt"));
+            zip.write(gzipLevel("not a level"));
+            zip.closeEntry();
+        }
+
+        try {
+            Map<Integer, byte[]> actual = OfficialLevelLibrary.readLevelFilesFromApks(
+                    new File[]{apk}, OfficialLevelLibrary.LITE_CLASSIC_LEVEL_COUNT);
+            assertEquals(2, actual.size());
+            assertArrayEquals(firstLevel, actual.get(1));
+            assertArrayEquals(lastLiteLevel, actual.get(21));
+            assertEquals("kA1,0,kA2,0;1,8,2,90,3,15;1,1,2,180,3,-15;",
+                    OfficialLevelLibrary.decodeLevelFileBytes(actual.get(1)));
+        } finally {
+            apk.delete();
+        }
+    }
+
+    @Test
+    public void decodesPlainTextModernLevelFileFallback() throws Exception {
+        String raw = "kA1,0,kA2,0;1,8,2,90,3,15;";
+        assertEquals(raw, OfficialLevelLibrary.decodeLevelFileBytes(
+                raw.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    private byte[] gzipLevel(String raw) throws Exception {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (GZIPOutputStream gzip = new GZIPOutputStream(bytes)) {
+            gzip.write(raw.getBytes(StandardCharsets.UTF_8));
+        }
+        return bytes.toByteArray();
     }
 
     private File createTestApk(byte[] levelData) throws Exception {

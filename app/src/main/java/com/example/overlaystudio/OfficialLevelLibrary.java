@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.content.res.AssetManager;
 
 import com.dd.plist.NSDictionary;
 import com.dd.plist.NSObject;
@@ -28,6 +29,8 @@ import java.util.Base64;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 import java.util.zip.ZipEntry;
@@ -75,6 +78,8 @@ public final class OfficialLevelLibrary {
     private static final String OFFICIAL_PREFIX = "H4sIAAAAAAAAC";
     private static final int MAX_PLIST_BYTES = 80 * 1024 * 1024;
     private static final int MAX_DECOMPRESSED_LEVEL_BYTES = 64 * 1024 * 1024;
+    private static final int MAX_LEVEL_FILE_BYTES = 16 * 1024 * 1024;
+    private static final int MAX_ASSET_SCAN_ENTRIES = 12000;
 
     private static final String[] LEVEL_NAMES = {
             "Stereo Madness", "Back on Track", "Polargeist", "Dry Out",
@@ -154,6 +159,87 @@ public final class OfficialLevelLibrary {
     }
 
     public static ImportResult importFromInstalledGame(Context context) {
+        Context appContext = context.getApplicationContext();
+        try {
+            ApplicationInfo appInfo = getGameApplicationInfo(appContext);
+            boolean lite = LITE_GAME_PACKAGE.equals(appInfo.packageName);
+            int expectedLevels = lite ? LITE_CLASSIC_LEVEL_COUNT : FULL_CLASSIC_LEVEL_COUNT;
+            String edition = lite ? "Geometry Dash Lite" : "Geometry Dash";
+
+            // Geometry Dash 2.2+ stores official levels as individual gzip files:
+            // Resources/levels/1.txt, Resources/levels/2.txt, and so on.
+            // The old LevelData.plist path is retained only as a legacy fallback.
+            Map<Integer, byte[]> levelFiles = new LinkedHashMap<>();
+            try {
+                levelFiles.putAll(readLevelFilesFromPackageAssets(appContext, appInfo));
+            } catch (Exception ignored) {
+                // Continue with the installed APK/split APK scan below.
+            }
+            if (levelFiles.size() < expectedLevels) {
+                try {
+                    Map<Integer, byte[]> apkFiles = readLevelFilesFromApks(
+                            getInstalledPackageApkFiles(appInfo), expectedLevels);
+                    for (Map.Entry<Integer, byte[]> entry : apkFiles.entrySet()) {
+                        if (!levelFiles.containsKey(entry.getKey())) {
+                            levelFiles.put(entry.getKey(), entry.getValue());
+                        }
+                    }
+                } catch (IOException ignored) {
+                    // The legacy plist fallback may still succeed.
+                }
+            }
+
+            boolean allModernLevelsFound = true;
+            for (int id = 1; id <= expectedLevels; id++) {
+                if (!levelFiles.containsKey(id)) {
+                    allModernLevelsFound = false;
+                    break;
+                }
+            }
+            if (allModernLevelsFound) {
+                return importLevelFiles(appContext, levelFiles, expectedLevels);
+            }
+
+            byte[] plistBytes = null;
+            try {
+                plistBytes = readLevelDataFromPackageAssets(appContext, appInfo);
+            } catch (IOException ignored) {
+                // Check the base APK and split APKs next.
+            }
+            if (plistBytes == null) {
+                try {
+                    plistBytes = readLevelDataFromApks(getInstalledPackageApkFiles(appInfo));
+                } catch (IOException ignored) {
+                    // Report the actual missing per-level IDs below.
+                }
+            }
+            if (plistBytes != null) {
+                return importPlistBytes(appContext, plistBytes, expectedLevels);
+            }
+
+            StringBuilder missing = new StringBuilder();
+            int found = 0;
+            for (int id = 1; id <= expectedLevels; id++) {
+                if (levelFiles.containsKey(id)) {
+                    found++;
+                } else {
+                    if (missing.length() > 0) missing.append(", ");
+                    missing.append(id).append(".txt");
+                }
+            }
+            return new ImportResult(false, 0, 0,
+                    "Could not read the " + edition + " level files. Found " + found
+                            + "/" + expectedLevels + " files in Resources/levels; missing: "
+                            + missing + ". The old LevelData.plist file is not present "
+                            + "in this game build.");
+        } catch (PackageManager.NameNotFoundException error) {
+            return new ImportResult(false, 0, 0,
+                    "Geometry Dash or Geometry Dash Lite was not found in this Android profile. Install or enable the official RobTop game.");
+        } catch (Exception error) {
+            return new ImportResult(false, 0, 0,
+                    "Import failed: " + safeMessage(error));
+        }
+    }
         Context appContext = context.getApplicationContext();
         try {
             ApplicationInfo appInfo = getGameApplicationInfo(appContext);
@@ -278,6 +364,78 @@ public final class OfficialLevelLibrary {
         return null;
     }
 
+    /**
+     * Finds numeric per-level files from the Geometry Dash 2.2+ Resources/levels
+     * directory. AssetManager paths omit the APK's leading "assets/" component.
+     */
+    private static Map<Integer, byte[]> readLevelFilesFromPackageAssets(
+            Context context, ApplicationInfo appInfo)
+            throws PackageManager.NameNotFoundException, IOException {
+        Context gameContext = context.createPackageContext(appInfo.packageName, 0);
+        Map<Integer, byte[]> found = new LinkedHashMap<>();
+        int[] visited = new int[]{0};
+        collectLevelAssets(gameContext.getAssets(), "", 0, visited, found);
+        return found;
+    }
+
+    private static void collectLevelAssets(AssetManager assets, String directory,
+                                          int depth, int[] visited,
+                                          Map<Integer, byte[]> found) throws IOException {
+        if (depth > 7 || visited[0] >= MAX_ASSET_SCAN_ENTRIES
+                || found.size() >= FULL_CLASSIC_LEVEL_COUNT) return;
+        String[] children = assets.list(directory);
+        if (children == null) return;
+
+        for (String child : children) {
+            if (++visited[0] > MAX_ASSET_SCAN_ENTRIES) return;
+            String path = directory.isEmpty() ? child : directory + "/" + child;
+            int levelId = getLevelFileId(path, FULL_CLASSIC_LEVEL_COUNT);
+            if (levelId > 0 && !found.containsKey(levelId)) {
+                try (InputStream input = assets.open(path)) {
+                    found.put(levelId, readBounded(input, MAX_LEVEL_FILE_BYTES));
+                } catch (IOException ignored) {
+                    // An unreadable candidate should not prevent checking other assets.
+                }
+                continue;
+            }
+
+            if (depth < 7) {
+                String[] nested = assets.list(path);
+                if (nested != null && nested.length > 0) {
+                    collectLevelAssets(assets, path, depth + 1, visited, found);
+                }
+            }
+        }
+    }
+
+    private static int getLevelFileId(String path, int expectedLevelCount) {
+        if (path == null) return -1;
+        String normalized = path.replace('\\\\', '/');
+        String[] parts = normalized.split("/");
+        if (parts.length < 2) return -1;
+
+        boolean insideLevelsDirectory = false;
+        for (int i = 0; i < parts.length - 1; i++) {
+            if ("levels".equalsIgnoreCase(parts[i])) {
+                insideLevelsDirectory = true;
+                break;
+            }
+        }
+        if (!insideLevelsDirectory) return -1;
+
+        String fileName = parts[parts.length - 1];
+        int dot = fileName.lastIndexOf('.');
+        if (dot <= 0 || !"txt".equalsIgnoreCase(fileName.substring(dot + 1))) {
+            return -1;
+        }
+        try {
+            int id = Integer.parseInt(fileName.substring(0, dot));
+            return id >= 1 && id <= expectedLevelCount ? id : -1;
+        } catch (NumberFormatException ignored) {
+            return -1;
+        }
+    }
+
     private static File[] getInstalledPackageApkFiles(ApplicationInfo appInfo) {
         List<File> apks = new ArrayList<>();
         if (appInfo.sourceDir != null && !appInfo.sourceDir.trim().isEmpty()) {
@@ -310,6 +468,40 @@ public final class OfficialLevelLibrary {
         return null;
     }
 
+    static Map<Integer, byte[]> readLevelFilesFromApks(File[] apks, int expectedLevelCount)
+            throws IOException {
+        Map<Integer, byte[]> found = new LinkedHashMap<>();
+        if (apks == null) return found;
+
+        for (File apk : apks) {
+            if (apk == null || !apk.isFile() || !apk.canRead()) continue;
+            try (ZipFile zip = new ZipFile(apk)) {
+                java.util.Enumeration<? extends ZipEntry> entries = zip.entries();
+                while (entries.hasMoreElements()) {
+                    ZipEntry entry = entries.nextElement();
+                    if (entry.isDirectory()) continue;
+                    int levelId = getLevelFileId(entry.getName(), expectedLevelCount);
+                    if (levelId <= 0 || found.containsKey(levelId)) continue;
+                    try {
+                        found.put(levelId, readBounded(
+                                zip.getInputStream(entry), MAX_LEVEL_FILE_BYTES));
+                    } catch (IOException ignored) {
+                        // Continue scanning; a split APK may contain a readable copy.
+                    }
+                }
+            }
+            boolean complete = true;
+            for (int id = 1; id <= expectedLevelCount; id++) {
+                if (!found.containsKey(id)) {
+                    complete = false;
+                    break;
+                }
+            }
+            if (complete) break;
+        }
+        return found;
+    }
+
     private static byte[] readLevelDataFromApk(File apk) throws IOException {
         String[] likelyPaths = {
                 "assets/Resources/LevelData.plist",
@@ -327,7 +519,8 @@ public final class OfficialLevelLibrary {
             java.util.Enumeration<? extends ZipEntry> entries = zip.entries();
             while (entries.hasMoreElements()) {
                 ZipEntry entry = entries.nextElement();
-                if (!entry.isDirectory() && entry.getName().endsWith("/LevelData.plist")) {
+                if (!entry.isDirectory() && "LevelData.plist".equalsIgnoreCase(
+                        entry.getName().substring(entry.getName().lastIndexOf('/') + 1))) {
                     return readBounded(zip.getInputStream(entry), MAX_PLIST_BYTES);
                 }
             }
@@ -375,13 +568,7 @@ public final class OfficialLevelLibrary {
             }
 
             NSDictionary dictionary = (NSDictionary) parsed;
-            JSONArray levels = new JSONArray();
-            int totalObjects = 0;
-            int totalHazards = 0;
-            int totalOrbs = 0;
-            int totalPads = 0;
-            int totalPortals = 0;
-
+            List<ParsedLevel> parsedLevels = new ArrayList<>();
             for (int id = 1; id <= requiredLevelCount; id++) {
                 NSObject entry = dictionary.get(Integer.toString(id));
                 if (entry == null) {
@@ -403,96 +590,182 @@ public final class OfficialLevelLibrary {
                     return new ImportResult(false, 0, 0,
                             "Official level " + id + " decoded, but contained no readable objects.");
                 }
-
-                JSONObject levelJson = new JSONObject();
-                levelJson.put("id", level.id);
-                levelJson.put("name", level.name);
-                JSONArray objectsJson = new JSONArray();
-                JSONArray eventSequence = new JSONArray();
-                List<LevelObject> guideEvents = getGuideEventsInOrder(level);
-                int levelHazards = 0;
-                int levelOrbs = 0;
-                int levelPads = 0;
-                int levelPortals = 0;
-
-                List<LevelObject> sortedObjects = new ArrayList<>(level.objects);
-                Collections.sort(sortedObjects, Comparator.comparingDouble(object -> object.x));
-
-                for (LevelObject object : sortedObjects) {
-                    JSONObject objectJson = new JSONObject();
-                    objectJson.put("id", object.id);
-                    objectJson.put("x", object.x);
-                    objectJson.put("y", object.y);
-                    objectJson.put("category", object.classification.category);
-                    objectJson.put("label", object.classification.label);
-                    objectJson.put("guideAction", object.classification.guideAction);
-                    objectJson.put("guideRelevant", object.classification.guideRelevant);
-                    objectsJson.put(objectJson);
-
-                    String category = object.classification.category;
-                    if ("SPIKE".equals(category) || "SAW".equals(category)) {
-                        levelHazards++;
-                    } else if (category.endsWith("_ORB")) {
-                        levelOrbs++;
-                    } else if (category.endsWith("_PAD")) {
-                        levelPads++;
-                    } else if (category.endsWith("_PORTAL")
-                            || "GRAVITY_NORMAL".equals(category)
-                            || "GRAVITY_FLIP".equals(category)
-                            || "OTHER_PORTAL".equals(category)
-                            || category.startsWith("SPEED_")) {
-                        levelPortals++;
-                    }
-
-                }
-
-                for (LevelObject object : guideEvents) {
-                    JSONObject event = new JSONObject();
-                    event.put("id", object.id);
-                    event.put("x", object.x);
-                    event.put("y", object.y);
-                    event.put("category", object.classification.category);
-                    event.put("label", object.classification.label);
-                    event.put("action", object.classification.guideAction);
-                    eventSequence.put(event);
-                }
-
-                levelJson.put("objects", objectsJson);
-                levelJson.put("eventSequence", eventSequence);
-                levelJson.put("objectCount", objectsJson.length());
-                levelJson.put("eventCount", eventSequence.length());
-                levelJson.put("hazards", levelHazards);
-                levelJson.put("orbs", levelOrbs);
-                levelJson.put("pads", levelPads);
-                levelJson.put("portals", levelPortals);
-                levels.put(levelJson);
-                totalObjects += level.objects.size();
-                totalHazards += levelHazards;
-                totalOrbs += levelOrbs;
-                totalPads += levelPads;
-                totalPortals += levelPortals;
+                parsedLevels.add(level);
             }
-
-            JSONObject cache = new JSONObject();
-            cache.put("formatVersion", 2);
-            cache.put("editionLevelCount", requiredLevelCount);
-            cache.put("classicLevelCount", levels.length());
-            cache.put("totalObjects", totalObjects);
-            cache.put("hazards", totalHazards);
-            cache.put("orbs", totalOrbs);
-            cache.put("pads", totalPads);
-            cache.put("portals", totalPortals);
-            cache.put("levels", levels);
-            writeCache(context, cache);
-
-            return new ImportResult(true, levels.length(), totalObjects,
-                    "Imported all " + requiredLevelCount + " official classic levels.");
+            return writeParsedLevelsToCache(context, parsedLevels, requiredLevelCount);
         } catch (Exception error) {
             return new ImportResult(false, 0, 0,
                     "Could not decode official levels: " + safeMessage(error));
         }
     }
 
+    /**
+     * Imports the 2.2+ numeric level files. These files contain gzip-compressed
+     * raw level strings, rather than the truncated Base64 strings in LevelData.plist.
+     */
+    static ImportResult importLevelFiles(Context context, Map<Integer, byte[]> levelFiles,
+                                         int expectedLevelCount) {
+        int requiredLevelCount = Math.max(1,
+                Math.min(LEVEL_NAMES.length, expectedLevelCount));
+        if (levelFiles == null) {
+            return new ImportResult(false, 0, 0, "No per-level resource files were found.");
+        }
+
+        try {
+            List<ParsedLevel> parsedLevels = new ArrayList<>();
+            for (int id = 1; id <= requiredLevelCount; id++) {
+                byte[] bytes = levelFiles.get(id);
+                if (bytes == null || bytes.length == 0) {
+                    return new ImportResult(false, 0, 0,
+                            "The installed game data is missing level file " + id
+                                    + ".txt (" + LEVEL_NAMES[id - 1] + ").");
+                }
+
+                String raw = decodeLevelFileBytes(bytes);
+                ParsedLevel level = parseLevel(id, LEVEL_NAMES[id - 1], raw);
+                if (level.objects.isEmpty()) {
+                    return new ImportResult(false, 0, 0,
+                            "Level file " + id + ".txt was decoded but contained no readable objects.");
+                }
+                parsedLevels.add(level);
+            }
+            return writeParsedLevelsToCache(context, parsedLevels, requiredLevelCount);
+        } catch (Exception error) {
+            return new ImportResult(false, 0, 0,
+                    "Could not decode the installed level files: " + safeMessage(error));
+        }
+    }
+
+    static String decodeLevelFileBytes(byte[] bytes) throws IOException {
+        if (bytes == null || bytes.length == 0) {
+            throw new IOException("A level file is empty.");
+        }
+        if (bytes.length > MAX_LEVEL_FILE_BYTES) {
+            throw new IOException("A level file exceeds the size limit.");
+        }
+
+        // Geometry Dash 2.2+ per-level files are gzip streams containing raw
+        // level strings. Accept plain UTF-8 as a compatibility fallback.
+        if (bytes.length >= 2 && (bytes[0] & 0xff) == 0x1f
+                && (bytes[1] & 0xff) == 0x8b) {
+            try (GZIPInputStream gzip =
+                         new GZIPInputStream(new ByteArrayInputStream(bytes))) {
+                return normalizeRawLevel(new String(
+                        readBounded(gzip, MAX_DECOMPRESSED_LEVEL_BYTES),
+                        StandardCharsets.UTF_8));
+            }
+        }
+
+        String text = normalizeRawLevel(new String(bytes, StandardCharsets.UTF_8));
+        if (text.indexOf(';') >= 0) return text;
+        // Some legacy/custom builds may still store a truncated official string.
+        return decodeOfficialLevelString(text);
+    }
+
+    private static String normalizeRawLevel(String text) {
+        if (text == null) return "";
+        String result = text.trim();
+        if (!result.isEmpty() && result.charAt(0) == '\\uFEFF') {
+            result = result.substring(1);
+        }
+        return result;
+    }
+
+    private static ImportResult writeParsedLevelsToCache(Context context,
+                                                          List<ParsedLevel> parsedLevels,
+                                                          int expectedLevelCount)
+            throws IOException, JSONException {
+        JSONArray levels = new JSONArray();
+        int totalObjects = 0;
+        int totalHazards = 0;
+        int totalOrbs = 0;
+        int totalPads = 0;
+        int totalPortals = 0;
+
+        for (ParsedLevel level : parsedLevels) {
+            JSONObject levelJson = new JSONObject();
+            levelJson.put("id", level.id);
+            levelJson.put("name", level.name);
+            JSONArray objectsJson = new JSONArray();
+            JSONArray eventSequence = new JSONArray();
+            List<LevelObject> guideEvents = getGuideEventsInOrder(level);
+            int levelHazards = 0;
+            int levelOrbs = 0;
+            int levelPads = 0;
+            int levelPortals = 0;
+
+            List<LevelObject> sortedObjects = new ArrayList<>(level.objects);
+            Collections.sort(sortedObjects, Comparator.comparingDouble(object -> object.x));
+
+            for (LevelObject object : sortedObjects) {
+                JSONObject objectJson = new JSONObject();
+                objectJson.put("id", object.id);
+                objectJson.put("x", object.x);
+                objectJson.put("y", object.y);
+                objectJson.put("category", object.classification.category);
+                objectJson.put("label", object.classification.label);
+                objectJson.put("guideAction", object.classification.guideAction);
+                objectJson.put("guideRelevant", object.classification.guideRelevant);
+                objectsJson.put(objectJson);
+
+                String category = object.classification.category;
+                if ("SPIKE".equals(category) || "SAW".equals(category)) {
+                    levelHazards++;
+                } else if (category.endsWith("_ORB")) {
+                    levelOrbs++;
+                } else if (category.endsWith("_PAD")) {
+                    levelPads++;
+                } else if (category.endsWith("_PORTAL")
+                        || "GRAVITY_NORMAL".equals(category)
+                        || "GRAVITY_FLIP".equals(category)
+                        || "OTHER_PORTAL".equals(category)
+                        || category.startsWith("SPEED_")) {
+                    levelPortals++;
+                }
+            }
+
+            for (LevelObject object : guideEvents) {
+                JSONObject event = new JSONObject();
+                event.put("id", object.id);
+                event.put("x", object.x);
+                event.put("y", object.y);
+                event.put("category", object.classification.category);
+                event.put("label", object.classification.label);
+                event.put("action", object.classification.guideAction);
+                eventSequence.put(event);
+            }
+
+            levelJson.put("objects", objectsJson);
+            levelJson.put("eventSequence", eventSequence);
+            levelJson.put("objectCount", objectsJson.length());
+            levelJson.put("eventCount", eventSequence.length());
+            levelJson.put("hazards", levelHazards);
+            levelJson.put("orbs", levelOrbs);
+            levelJson.put("pads", levelPads);
+            levelJson.put("portals", levelPortals);
+            levels.put(levelJson);
+            totalObjects += level.objects.size();
+            totalHazards += levelHazards;
+            totalOrbs += levelOrbs;
+            totalPads += levelPads;
+            totalPortals += levelPortals;
+        }
+
+        JSONObject cache = new JSONObject();
+        cache.put("formatVersion", 3);
+        cache.put("editionLevelCount", expectedLevelCount);
+        cache.put("classicLevelCount", levels.length());
+        cache.put("totalObjects", totalObjects);
+        cache.put("hazards", totalHazards);
+        cache.put("orbs", totalOrbs);
+        cache.put("pads", totalPads);
+        cache.put("portals", totalPortals);
+        cache.put("levels", levels);
+        writeCache(context, cache);
+
+        return new ImportResult(true, levels.length(), totalObjects,
+                "Imported all " + expectedLevelCount + " official classic levels.");
+    }
 
     static List<LevelObject> getGuideEventsInOrder(ParsedLevel level) {
         List<LevelObject> events = new ArrayList<>();
