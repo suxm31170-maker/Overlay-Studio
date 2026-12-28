@@ -596,14 +596,16 @@ public class OverlayService extends Service {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(88)));
 
         geometryDashRhythmStatus = makeText(
-                "Start screen analysis to synchronize this rhythm bar.", 10, Color.WHITE);
+                "READY • tap Start + open Geometry Dash.", 10, Color.WHITE);
         geometryDashRhythmStatus.setPadding(dp(2), dp(3), dp(2), 0);
         card.addView(geometryDashRhythmStatus);
 
         int screenWidth = getResources().getDisplayMetrics().widthPixels;
         int screenHeight = getResources().getDisplayMetrics().heightPixels;
         int defaultX = dp(12);
-        int defaultY = Math.max(dp(90), Math.round(screenHeight * 0.58f));
+        // Keep the bar near the top so it remains visible when Geometry Dash
+        // rotates the phone from portrait into landscape.
+        int defaultY = dp(84);
         android.content.SharedPreferences positionPreferences =
                 getSharedPreferences(RHYTHM_PREFS, MODE_PRIVATE);
 
@@ -1055,6 +1057,27 @@ public class OverlayService extends Service {
         rhythmToggleButton = null;
         stopForeground(true);
         super.onDestroy();
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        handler.postDelayed(this::clampRhythmWindowToDisplay, 250L);
+    }
+
+    private void clampRhythmWindowToDisplay() {
+        if (rhythmFloatingView == null || rhythmFloatingParams == null) return;
+        int width = getResources().getDisplayMetrics().widthPixels;
+        int height = getResources().getDisplayMetrics().heightPixels;
+        rhythmFloatingParams.x = Math.max(0, Math.min(
+                Math.max(0, width - dp(180)), rhythmFloatingParams.x));
+        rhythmFloatingParams.y = Math.max(dp(48), Math.min(
+                Math.max(dp(48), height - dp(130)), rhythmFloatingParams.y));
+        try {
+            windowManager.updateViewLayout(rhythmFloatingView, rhythmFloatingParams);
+        } catch (IllegalArgumentException | WindowManager.BadTokenException ignored) {
+            // The window may be temporarily detached during rotation.
+        }
     }
 
     @Override
