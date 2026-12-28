@@ -82,11 +82,11 @@ public class ScreenAnalyzerActivity extends Activity {
         levelSpinner = new Spinner(this);
         ArrayAdapter<String> adapter = new ArrayAdapter<>(
                 this, android.R.layout.simple_spinner_item,
-                OfficialLevelLibrary.getClassicLevelNames());
+                OfficialLevelLibrary.getClassicLevelNames(this));
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         levelSpinner.setAdapter(adapter);
         int savedLevelId = preferences.getInt(KEY_RHYTHM_LEVEL_ID, 1);
-        levelSpinner.setSelection(Math.max(0, Math.min(21, savedLevelId - 1)));
+        levelSpinner.setSelection(Math.max(0, Math.min(adapter.getCount() - 1, savedLevelId - 1)));
         levelSpinner.setOnItemSelectedListener(
                 new android.widget.AdapterView.OnItemSelectedListener() {
                     @Override
@@ -162,10 +162,12 @@ public class ScreenAnalyzerActivity extends Activity {
     }
 
     private void loadOfficialLevelPatterns() {
+        int expectedLevelCount = OfficialLevelLibrary.getExpectedClassicLevelCount(this);
         OfficialLevelLibrary.Summary cached = OfficialLevelLibrary.getSummary(this);
-        if (cached != null && cached.levelsImported == 22) {
+        if (cached != null && cached.levelsImported == expectedLevelCount) {
             levelPatternsReady = true;
-            updateStatus("Loaded all 22 official level patterns.");
+            applyLevelSpinnerCount(cached.levelsImported);
+            updateStatus("Loaded all " + cached.levelsImported + " official level patterns.");
             return;
         }
         if (levelPatternsLoading) return;
@@ -178,10 +180,12 @@ public class ScreenAnalyzerActivity extends Activity {
                     OfficialLevelLibrary.importFromInstalledGame(getApplicationContext());
             runOnUiThread(() -> {
                 levelPatternsLoading = false;
-                levelPatternsReady = result.success && result.levelsImported == 22;
+                levelPatternsReady = result.success
+                        && result.levelsImported == expectedLevelCount;
                 levelPatternError = result.message;
                 if (levelPatternsReady) {
-                    updateStatus("Loaded all 22 official level patterns.");
+                    applyLevelSpinnerCount(result.levelsImported);
+                    updateStatus("Loaded all " + result.levelsImported + " official level patterns.");
                     startOverlayServiceIfAllowed();
                 } else {
                     updateStatus("Could not load official level patterns: " + result.message);
@@ -190,6 +194,23 @@ public class ScreenAnalyzerActivity extends Activity {
             });
         }, "OverlayStudioLevelPatternLoader");
         loader.start();
+    }
+
+    private void applyLevelSpinnerCount(int count) {
+        if (levelSpinner == null || count < 1) return;
+        String[] names = OfficialLevelLibrary.getClassicLevelNames(count);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(
+                this, android.R.layout.simple_spinner_item, names);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        int savedLevelId = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .getInt(KEY_RHYTHM_LEVEL_ID, 1);
+        int safeLevelId = Math.max(1, Math.min(count, savedLevelId));
+        if (safeLevelId != savedLevelId) {
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                    .putInt(KEY_RHYTHM_LEVEL_ID, safeLevelId).apply();
+        }
+        levelSpinner.setAdapter(adapter);
+        levelSpinner.setSelection(safeLevelId - 1);
     }
 
     private void startScreenSharing() {
@@ -338,7 +359,8 @@ public class ScreenAnalyzerActivity extends Activity {
         android.content.SharedPreferences preferences =
                 getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         if (statusText != null && levelPatternsReady) {
-            updateStatus("Loaded all 22 official level patterns.");
+            int count = OfficialLevelLibrary.getExpectedClassicLevelCount(this);
+            updateStatus("Loaded all " + count + " official level patterns.");
         }
         startOverlayServiceIfAllowed();
     }
