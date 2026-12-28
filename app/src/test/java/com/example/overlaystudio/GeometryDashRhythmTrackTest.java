@@ -21,6 +21,15 @@ public class GeometryDashRhythmTrackTest {
     }
 
     @Test
+    public void openingCueIsVisibleAtLevelStart() {
+        float openingCueScreenX = GeometryDashRhythmTrack.cueScreenX(
+                20f, 0f, 400f, 0.24f, 360f);
+        float hitLineX = 12f + (400f - 24f) * 0.24f;
+        assertTrue(openingCueScreenX > hitLineX);
+        assertTrue(openingCueScreenX < 388f);
+    }
+
+    @Test
     public void seekBarMapsAcrossLevelPositionRange() {
         assertEquals(100f, GeometryDashRhythmTrack.progressAt(
                 0, 1000, 100f, 1100f), 0.001f);
