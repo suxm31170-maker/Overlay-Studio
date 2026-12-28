@@ -54,6 +54,32 @@ public final class GeometryDashTiming {
         return baseline * 0.65f + measured * 0.35f;
     }
 
+    /** Advances an anchored player position smoothly between OCR updates. */
+    public static float advanceProgress(float anchorX, float speedUnitsPerSecond,
+                                        long elapsedMs) {
+        if (!Float.isFinite(anchorX) || !Float.isFinite(speedUnitsPerSecond)
+                || speedUnitsPerSecond <= 0f || elapsedMs < 0L) {
+            return Float.NaN;
+        }
+        long boundedElapsed = Math.min(elapsedMs, 3000L);
+        return anchorX + clamp(speedUnitsPerSecond, 80f, 1200f)
+                * boundedElapsed / 1000f;
+    }
+
+    /**
+     * Applies only a small phase correction when a coarse integer-percent OCR
+     * sample arrives. Large corrections are spread over time instead of making
+     * all the upcoming dots jump across the lane at once.
+     */
+    public static float smoothPositionAnchor(float predictedX, float measuredX) {
+        if (!Float.isFinite(predictedX) || !Float.isFinite(measuredX)) {
+            return Float.NaN;
+        }
+        float correction = (measuredX - predictedX) * 0.20f;
+        correction = clamp(correction, -10f, 10f);
+        return predictedX + correction;
+    }
+
     private static boolean validSpeed(float value) {
         return Float.isFinite(value) && value > 0f;
     }

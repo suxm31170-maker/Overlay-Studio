@@ -30,10 +30,6 @@ import com.google.mlkit.vision.text.TextRecognition;
 import com.google.mlkit.vision.text.TextRecognizer;
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 
-import org.json.JSONArray;
-import org.json.JSONException;
-import org.json.JSONObject;
-
 import java.nio.ByteBuffer;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -82,6 +78,9 @@ public class ScreenCaptureService extends Service {
     private final GeometryDashScrollTracker scrollTracker = new GeometryDashScrollTracker();
     private String latestScrollSummary = "scroll tracking: waiting for frames";
     private float latestProgressPercent = -1f;
+    private long latestProgressUpdatedAt;
+    private float latestProgressSamplePercent = -1f;
+    private long latestProgressSampleAt;
     private String latestProgressSummary = "HUD progress: waiting for scan";
     private TextRecognizer percentageTextRecognizer;
     private final AtomicBoolean percentageOcrInFlight = new AtomicBoolean(false);
@@ -90,8 +89,6 @@ public class ScreenCaptureService extends Service {
     private volatile long latestNumericProgressAt;
     private final GeometryDashProgressStabilizer progressStabilizer =
             new GeometryDashProgressStabilizer();
-    private float latestBarProgressPercent = -1f;
-    private float latestBarProgressConfidence;
     private boolean resourcesReleased = true;
 
     @Override
@@ -130,6 +127,13 @@ public class ScreenCaptureService extends Service {
             if (projection == null) throw new IllegalStateException("Android did not create a capture session.");
 
             resourcesReleased = false;
+            progressStabilizer.reset();
+            latestNumericProgressPercent = -1f;
+            latestNumericProgressAt = 0L;
+            latestProgressPercent = -1f;
+            latestProgressUpdatedAt = 0L;
+            latestProgressSamplePercent = -1f;
+            latestProgressSampleAt = 0L;
             frameThread = new HandlerThread("OverlayStudioScreenAnalyzer");
             frameThread.start();
             frameHandler = new Handler(frameThread.getLooper());
@@ -290,12 +294,6 @@ public class ScreenCaptureService extends Service {
                 latestScrollSummary = scroll.reliable
                         ? String.format(Locale.getDefault(), "screen scroll %+d px", scrollTracker.getAccumulatedShiftPixels())
                         : "screen scroll: calibrating";
-                GeometryDashProgressBarDetector.Result hudProgress =
-                        GeometryDashProgressBarDetector.detect(pixels, sampleWidth, sampleHeight);
-                latestBarProgressPercent = hudProgress.found
-                        ? hudProgress.progressPercent : -1f;
-                latestBarProgressConfidence = hudProgress.found
-                        ? hudProgress.confidence : 0f;
                 updateProgressEstimate(now);
                 maybeReadDisplayedPercentage(image, now);
             }
@@ -442,31 +440,30 @@ public class ScreenCaptureService extends Service {
 
     private void updateProgressEstimate(long now) {
         boolean textIsFresh = latestNumericProgressPercent >= 0f
+                && latestNumericProgressAt > 0L
                 && now - latestNumericProgressAt <= PERCENTAGE_OCR_STALE_MS;
-        if (textIsFresh) {
-            latestProgressPercent = latestNumericProgressPercent;
-            if (latestBarProgressPercent >= 0f) {
-                float difference = Math.abs(latestNumericProgressPercent
-                        - latestBarProgressPercent);
-                latestProgressSummary = String.format(Locale.getDefault(),
-                        "HUD %.0f%% text • bar %.0f%% (Δ %.0f%%)",
-                        latestNumericProgressPercent,
-                        latestBarProgressPercent,
-                        difference);
-            } else {
-                latestProgressSummary = String.format(Locale.getDefault(),
-                        "HUD %.0f%% text • bar unavailable",
-                        latestNumericProgressPercent);
-            }
-        } else if (latestBarProgressPercent >= 0f) {
-            latestProgressPercent = latestBarProgressPercent;
-            latestProgressSummary = String.format(Locale.getDefault(),
-                    "HUD %.1f%% bar only • waiting for %% text",
-                    latestBarProgressPercent);
-        } else {
+
+        if (!textIsFresh) {
             latestProgressPercent = -1f;
-            latestProgressSummary = "HUD progress: waiting for % text/bar";
+            latestProgressUpdatedAt = 0L;
+            latestProgressSummary = "HUD percentage: waiting for a fresh reading";
+            return;
         }
+
+        float reading = latestNumericProgressPercent;
+        latestProgressPercent = reading;
+        latestProgressUpdatedAt = latestNumericProgressAt;
+
+        // A separate timestamp changes only when the displayed percentage moves.
+        // The overlay uses it to estimate speed, then interpolates between readings.
+        if (latestProgressSamplePercent < 0f
+                || Math.abs(reading - latestProgressSamplePercent) >= 0.5f) {
+            latestProgressSamplePercent = reading;
+            latestProgressSampleAt = latestNumericProgressAt;
+        }
+
+        latestProgressSummary = String.format(Locale.getDefault(),
+                "HUD percentage %.0f%%", reading);
     }
 
     private int[] copySample(Image image, int targetWidth, int targetHeight) {
@@ -524,9 +521,14 @@ public class ScreenCaptureService extends Service {
         getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE).edit()
                 .putBoolean("active", projection != null && !resourcesReleased)
                 .putString("last_status", status)
-                .putBoolean("geometry_dash_progress_detected", latestProgressPercent >= 0f)
+                .putBoolean("geometry_dash_progress_detected",
+                        latestProgressPercent >= 0f && latestProgressUpdatedAt > 0L
+                                && SystemClock.elapsedRealtime() - latestProgressUpdatedAt
+                                <= PERCENTAGE_OCR_STALE_MS)
                 .putFloat("geometry_dash_progress_percent", latestProgressPercent)
-                .putLong("geometry_dash_progress_updated_at", SystemClock.elapsedRealtime())
+                .putLong("geometry_dash_progress_updated_at", latestProgressUpdatedAt)
+                .putFloat("geometry_dash_progress_sample_percent", latestProgressSamplePercent)
+                .putLong("geometry_dash_progress_sample_updated_at", latestProgressSampleAt)
                 .apply();
 
         NotificationManager manager = getSystemService(NotificationManager.class);
@@ -542,8 +544,11 @@ public class ScreenCaptureService extends Service {
         if (resourcesReleased) return;
         resourcesReleased = true;
         latestProgressPercent = -1f;
+        latestProgressUpdatedAt = 0L;
+        latestProgressSamplePercent = -1f;
+        latestProgressSampleAt = 0L;
         latestNumericProgressPercent = -1f;
-        latestBarProgressPercent = -1f;
+        latestNumericProgressAt = 0L;
         latestProgressSummary = "HUD progress: capture stopped";
         percentageOcrInFlight.set(false);
         if (percentageTextRecognizer != null) {

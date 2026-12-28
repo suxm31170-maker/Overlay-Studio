@@ -132,7 +132,7 @@ public class ScreenAnalyzerActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
         stopButton.setOnClickListener(v -> {
             stopService(new Intent(this, ScreenCaptureService.class));
-            updateStatus("Screen analysis stopped. The floating bar can remain visible.");
+            updateStatus("Screen analysis stopped. The floating rhythm bar is hidden.");
         });
 
         statusText = new TextView(this);

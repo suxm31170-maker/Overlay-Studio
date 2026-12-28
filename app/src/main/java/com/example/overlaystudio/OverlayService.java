@@ -82,6 +82,8 @@ public class OverlayService extends Service {
             GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND;
     private float lastProgressSampleX = Float.NaN;
     private long lastProgressSampleAt;
+    private float progressAnchorX = Float.NaN;
+    private long progressAnchorAt;
 
     private boolean screenReceiverRegistered = false;
     private Button timerButton;
@@ -178,6 +180,18 @@ public class OverlayService extends Service {
             String status = intent.getStringExtra(EXTRA_ANALYSIS_STATUS);
             if (screenAnalysisText != null && status != null) {
                 screenAnalysisText.setText(status);
+            }
+
+            boolean captureActive = getSharedPreferences(
+                    "overlay_studio_screen_capture", MODE_PRIVATE)
+                    .getBoolean("active", false);
+            if (!captureActive) {
+                hideGeometryDashRhythmBar(false);
+                resetProgressTracking();
+            } else if (geometryDashRhythmBarView == null) {
+                // Screen capture starts after the overlay service. Show the bar
+                // only after the capture service confirms that analysis is active.
+                refreshGeometryDashRhythmBar();
             }
         }
     };
@@ -544,8 +558,10 @@ public class OverlayService extends Service {
                 ScreenCaptureService.PROFILE_GEOMETRY_DASH);
         boolean visible = getSharedPreferences(RHYTHM_PREFS, MODE_PRIVATE)
                 .getBoolean("visible", true);
+        boolean captureActive = preferences.getBoolean("active", false);
 
-        if (!ScreenCaptureService.PROFILE_GEOMETRY_DASH.equals(selectedProfile)) {
+        if (!ScreenCaptureService.PROFILE_GEOMETRY_DASH.equals(selectedProfile)
+                || !captureActive) {
             removeGeometryDashRhythmWindow();
             return;
         }
@@ -591,10 +607,7 @@ public class OverlayService extends Service {
 
         rhythmLevelStartX = bounds[0];
         rhythmLevelEndX = bounds[1];
-        lastProgressSampleX = Float.NaN;
-        lastProgressSampleAt = 0L;
-        estimatedWorldUnitsPerSecond =
-                GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND;
+        resetProgressTracking();
 
         geometryDashRhythmBarView = new GeometryDashRhythmBarView(this);
         geometryDashRhythmBarView.setLevelPattern(
@@ -662,10 +675,16 @@ public class OverlayService extends Service {
         rhythmLevelEndX = bounds[1];
         geometryDashRhythmBarView.setLevelPattern(
                 events, rhythmLevelStartX, rhythmLevelEndX);
-        estimatedWorldUnitsPerSecond =
-                GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND;
+        resetProgressTracking();
+    }
+
+    private void resetProgressTracking() {
         lastProgressSampleX = Float.NaN;
         lastProgressSampleAt = 0L;
+        progressAnchorX = Float.NaN;
+        progressAnchorAt = 0L;
+        estimatedWorldUnitsPerSecond =
+                GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND;
     }
 
     private void hideGeometryDashRhythmBar(boolean saveHiddenState) {
@@ -775,41 +794,81 @@ public class OverlayService extends Service {
                 preferences.getFloat("geometry_dash_progress_percent", -1f);
         long progressUpdatedAt =
                 preferences.getLong("geometry_dash_progress_updated_at", 0L);
+        float samplePercent =
+                preferences.getFloat("geometry_dash_progress_sample_percent", -1f);
+        long sampleUpdatedAt =
+                preferences.getLong("geometry_dash_progress_sample_updated_at", 0L);
         long now = SystemClock.elapsedRealtime();
 
-        if (!captureActive || !progressDetected || progressPercent < 0f
-                || progressPercent > 100f || progressUpdatedAt <= 0L
-                || now - progressUpdatedAt > 2500L) {
+        if (!captureActive) {
+            hideGeometryDashRhythmBar(false);
+            resetProgressTracking();
+            return;
+        }
+        if (!progressDetected || progressPercent < 0f || progressPercent > 100f
+                || progressUpdatedAt <= 0L || now - progressUpdatedAt > 2200L
+                || samplePercent < 0f || samplePercent > 100f
+                || sampleUpdatedAt <= 0L) {
             geometryDashRhythmBarView.clearPlayerProgress();
             return;
         }
 
-        float progressX = GeometryDashRhythmTrack.progressXFromPercent(
-                progressPercent, rhythmLevelStartX, rhythmLevelEndX);
-        if (!Float.isFinite(progressX)) {
-            geometryDashRhythmBarView.clearPlayerProgress();
-            return;
-        }
+        // Update speed only when the integer HUD percentage actually advances.
+        // Repeated status broadcasts must never be mistaken for new position samples.
+        if (sampleUpdatedAt != lastProgressSampleAt) {
+            float measuredX = GeometryDashRhythmTrack.progressXFromPercent(
+                    samplePercent, rhythmLevelStartX, rhythmLevelEndX);
+            if (!Float.isFinite(measuredX)) {
+                geometryDashRhythmBarView.clearPlayerProgress();
+                return;
+            }
 
-        if (progressUpdatedAt != lastProgressSampleAt) {
-            if (Float.isFinite(lastProgressSampleX)) {
-                if (progressX + 60f < lastProgressSampleX) {
-                    // A confirmed level restart or checkpoint rewind resets the estimate.
+            if (!Float.isFinite(lastProgressSampleX) || progressAnchorAt <= 0L) {
+                lastProgressSampleX = measuredX;
+                lastProgressSampleAt = sampleUpdatedAt;
+                progressAnchorX = measuredX;
+                progressAnchorAt = sampleUpdatedAt;
+            } else if (sampleUpdatedAt > lastProgressSampleAt) {
+                if (measuredX + 60f < lastProgressSampleX) {
+                    // A confirmed level restart or checkpoint rewind resets the lane.
                     estimatedWorldUnitsPerSecond =
                             GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND;
+                    progressAnchorX = measuredX;
+                    progressAnchorAt = sampleUpdatedAt;
                 } else {
+                    long sampleDelta = sampleUpdatedAt - lastProgressSampleAt;
                     estimatedWorldUnitsPerSecond = GeometryDashTiming.estimateSpeed(
-                            lastProgressSampleX, progressX,
-                            progressUpdatedAt - lastProgressSampleAt,
+                            lastProgressSampleX, measuredX, sampleDelta,
                             estimatedWorldUnitsPerSecond);
+
+                    long elapsedFromAnchor = Math.max(0L,
+                            sampleUpdatedAt - progressAnchorAt);
+                    float predictedAtSample = GeometryDashTiming.advanceProgress(
+                            progressAnchorX, estimatedWorldUnitsPerSecond,
+                            elapsedFromAnchor);
+                    progressAnchorX = GeometryDashTiming.smoothPositionAnchor(
+                            predictedAtSample, measuredX);
+                    progressAnchorAt = sampleUpdatedAt;
                 }
+
+                lastProgressSampleX = measuredX;
+                lastProgressSampleAt = sampleUpdatedAt;
             }
-            lastProgressSampleX = progressX;
-            lastProgressSampleAt = progressUpdatedAt;
         }
 
+        if (!Float.isFinite(progressAnchorX) || progressAnchorAt <= 0L) {
+            geometryDashRhythmBarView.clearPlayerProgress();
+            return;
+        }
+
+        // Interpolate between percentage readings so each dot moves steadily
+        // from right to left toward the fixed jump marker instead of stepping.
+        float liveProgressX = GeometryDashTiming.advanceProgress(
+                progressAnchorX, estimatedWorldUnitsPerSecond,
+                Math.max(0L, now - progressAnchorAt));
+        liveProgressX = Math.min(rhythmLevelEndX, liveProgressX);
         geometryDashRhythmBarView.setPlayerProgress(
-                progressX, estimatedWorldUnitsPerSecond);
+                liveProgressX, estimatedWorldUnitsPerSecond);
     }
 
     private void saveOverlayPosition() {

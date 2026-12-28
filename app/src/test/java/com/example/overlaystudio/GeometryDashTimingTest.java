@@ -32,6 +32,22 @@ public class GeometryDashTimingTest {
     }
 
     @Test
+    public void progressInterpolationMovesForwardBetweenSamples() {
+        assertEquals(250f, GeometryDashTiming.advanceProgress(100f, 300f, 500L),
+                0.001f);
+        assertEquals(400f, GeometryDashTiming.advanceProgress(100f, 300f, 1000L),
+                0.001f);
+    }
+
+    @Test
+    public void positionCorrectionIsLimitedToAvoidVisibleJumps() {
+        assertEquals(110f, GeometryDashTiming.smoothPositionAnchor(100f, 200f),
+                0.001f);
+        assertEquals(90f, GeometryDashTiming.smoothPositionAnchor(100f, 0f),
+                0.001f);
+    }
+
+    @Test
     public void invalidCueInputsReturnNaN() {
         assertTrue(Float.isNaN(GeometryDashTiming.jumpCueWorldX(Float.NaN, 300f)));
         assertTrue(Float.isNaN(GeometryDashTiming.jumpCueWorldX(100f, 0f)));
