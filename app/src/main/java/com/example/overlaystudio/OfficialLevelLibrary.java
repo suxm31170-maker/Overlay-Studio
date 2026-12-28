@@ -111,10 +111,12 @@ public final class OfficialLevelLibrary {
         public final int orbs;
         public final int pads;
         public final int portals;
+        public final int cacheEditionLevelCount;
 
         Summary(int levelsImported, int totalObjects, int hazards,
-                int orbs, int pads, int portals) {
+                int orbs, int pads, int portals, int cacheEditionLevelCount) {
             this.levelsImported = levelsImported;
+            this.cacheEditionLevelCount = cacheEditionLevelCount;
             this.totalObjects = totalObjects;
             this.hazards = hazards;
             this.orbs = orbs;
@@ -123,7 +125,7 @@ public final class OfficialLevelLibrary {
         }
 
         public String toDisplayString() {
-            return levelsImported + "/22 classic levels • "
+            return levelsImported + "/" + cacheEditionLevelCount + " classic levels • "
                     + totalObjects + " objects • "
                     + hazards + " hazards • "
                     + orbs + " orbs • "
@@ -240,33 +242,6 @@ public final class OfficialLevelLibrary {
                     "Import failed: " + safeMessage(error));
         }
     }
-        Context appContext = context.getApplicationContext();
-        try {
-            ApplicationInfo appInfo = getGameApplicationInfo(appContext);
-            byte[] plistBytes = readLevelDataFromPackageAssets(appContext, appInfo);
-            if (plistBytes == null) {
-                // Some Android installs keep game resources in split APKs rather than
-                // exposing them through the base package asset manager.
-                plistBytes = readLevelDataFromApks(getInstalledPackageApkFiles(appInfo));
-            }
-            boolean lite = LITE_GAME_PACKAGE.equals(appInfo.packageName);
-            String edition = lite ? "Geometry Dash Lite" : "Geometry Dash";
-            if (plistBytes == null) {
-                return new ImportResult(false, 0, 0,
-                        "LevelData.plist was not found inside the installed " + edition
-                                + " app package.");
-            }
-            int expectedLevels = lite ? LITE_CLASSIC_LEVEL_COUNT : FULL_CLASSIC_LEVEL_COUNT;
-            return importPlistBytes(appContext, plistBytes, expectedLevels);
-        } catch (PackageManager.NameNotFoundException error) {
-            return new ImportResult(false, 0, 0,
-                    "Geometry Dash or Geometry Dash Lite was not found in this Android profile. Install or enable the official RobTop game.");
-        } catch (Exception error) {
-            return new ImportResult(false, 0, 0,
-                    "Import failed: " + safeMessage(error));
-        }
-    }
-
     /**
      * Returns the installed Geometry Dash package ID, including the free Lite edition.
      * Android package visibility can make direct package lookup unreliable on some
@@ -665,7 +640,7 @@ public final class OfficialLevelLibrary {
     private static String normalizeRawLevel(String text) {
         if (text == null) return "";
         String result = text.trim();
-        if (!result.isEmpty() && result.charAt(0) == '\\uFEFF') {
+        if (!result.isEmpty() && result.charAt(0) == '\uFEFF') {
             result = result.substring(1);
         }
         return result;
@@ -943,7 +918,8 @@ public final class OfficialLevelLibrary {
                     cache.optInt("hazards", 0),
                     cache.optInt("orbs", 0),
                     cache.optInt("pads", 0),
-                    cache.optInt("portals", 0));
+                    cache.optInt("portals", 0),
+                    cache.optInt("editionLevelCount", FULL_CLASSIC_LEVEL_COUNT));
         } catch (Exception ignored) {
             return null;
         }
