@@ -385,7 +385,7 @@ public final class OfficialLevelLibrary {
 
     private static int getLevelFileId(String path, int expectedLevelCount) {
         if (path == null) return -1;
-        String normalized = path.replace('\\\\', '/');
+        String normalized = path.replace('\\', '/');
         String[] parts = normalized.split("/");
         if (parts.length < 2) return -1;
 
