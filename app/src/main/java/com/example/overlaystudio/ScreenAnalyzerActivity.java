@@ -165,10 +165,14 @@ public class ScreenAnalyzerActivity extends Activity {
         preferences.edit().putString(KEY_PROFILE, selectedProfile).apply();
 
         if (!Settings.canDrawOverlays(this)) {
-            updateStatus("Enable Display over other apps first, then try again.");
+            updateStatus("Overlay permission is OFF for this installed app. Opening Android settings.");
             Toast.makeText(this,
-                    "Allow Overlay Studio to display over other apps before starting.",
+                    "Enable Display over other apps for this version of Overlay Studio, then tap Start again.",
                     Toast.LENGTH_LONG).show();
+            Intent permissionIntent = new Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    android.net.Uri.parse("package:" + getPackageName()));
+            startActivity(permissionIntent);
             return;
         }
 
@@ -259,10 +263,20 @@ public class ScreenAnalyzerActivity extends Activity {
     }
 
     private void startOverlayServiceIfAllowed() {
-        if (!ScreenCaptureService.PROFILE_GEOMETRY_DASH.equals(selectedProfile)
-                || !Settings.canDrawOverlays(this)) {
+        if (!ScreenCaptureService.PROFILE_GEOMETRY_DASH.equals(selectedProfile)) {
             return;
         }
+        if (!Settings.canDrawOverlays(this)) {
+            updateStatus("Overlay permission is OFF for this version of Overlay Studio. " +
+                    "Enable Display over other apps in Android settings.");
+            return;
+        }
+
+        // The close button stores visible=false. Starting Geometry Dash must explicitly
+        // restore visibility or a previously hidden bar will remain hidden forever.
+        getSharedPreferences("overlay_studio_rhythm_bar", MODE_PRIVATE).edit()
+                .putBoolean("visible", true)
+                .apply();
 
         Intent overlayIntent = new Intent(this, OverlayService.class);
         overlayIntent.setAction(OverlayService.ACTION_SYNC_COMMANDS);
@@ -272,8 +286,10 @@ public class ScreenAnalyzerActivity extends Activity {
             } else {
                 startService(overlayIntent);
             }
+            updateStatus("Floating rhythm bar requested. It should appear before Geometry Dash opens.");
         } catch (RuntimeException error) {
-            updateStatus("Could not start the floating rhythm bar: " + error.getMessage());
+            updateStatus("Could not start the floating rhythm bar: "
+                    + error.getClass().getSimpleName() + ": " + error.getMessage());
         }
     }
 
