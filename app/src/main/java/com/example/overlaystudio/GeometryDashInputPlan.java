@@ -33,6 +33,11 @@ public final class GeometryDashInputPlan {
 
     private GeometryDashInputPlan() { }
 
+    /** Fresh normalized bounds for bundled schedules when no local map cache exists. */
+    public static float[] getDefaultLevelBounds() {
+        return new float[]{DEFAULT_MINIMUM_X, DEFAULT_MAXIMUM_X};
+    }
+
     static final class Cue {
         final String type;
         final float x;
