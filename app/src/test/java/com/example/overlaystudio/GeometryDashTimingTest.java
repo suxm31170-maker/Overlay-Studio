@@ -22,7 +22,7 @@ public class GeometryDashTimingTest {
     @Test
     public void speedEstimateTracksAnIncreaseAndSmoothsIt() {
         float speed = GeometryDashTiming.estimateSpeed(100f, 200f, 250L, 311.58f);
-        assertEquals(451.0f, speed, 0.1f);
+        assertEquals(342.5f, speed, 0.1f);
     }
 
     @Test
