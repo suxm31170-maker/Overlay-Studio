@@ -11,6 +11,30 @@ public final class GeometryDashPercentageReader {
     private GeometryDashPercentageReader() { }
 
     /**
+     * Parses the tightly-cropped top-centre Geometry Dash HUD. Some OCR passes
+     * omit the small percent glyph, so accept a line containing only a number
+     * when it is unambiguous inside this dedicated HUD crop.
+     */
+    public static int parseHudPercent(String recognizedText) {
+        int explicit = parsePercent(recognizedText);
+        if (explicit >= 0 || recognizedText == null || recognizedText.isEmpty()) {
+            return explicit;
+        }
+        String[] lines = recognizedText.split("\\\\R");
+        for (String line : lines) {
+            String candidate = line.trim();
+            if (!candidate.matches("[0-9]{1,3}")) continue;
+            try {
+                int value = Integer.parseInt(candidate);
+                if (value >= 0 && value <= 100) return value;
+            } catch (NumberFormatException ignored) {
+                // Continue looking for an unambiguous HUD number.
+            }
+        }
+        return -1;
+    }
+
+    /**
      * Returns a percentage from 0 to 100, or -1 when OCR did not return
      * an unambiguous percent token. Bare numbers are deliberately rejected.
      */
