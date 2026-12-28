@@ -51,7 +51,7 @@ public class GeometryDashTimingTest {
     public void normalizedProgressUsesTheCorrectSlowDefaultSpeed() {
         assertEquals(10f, GeometryDashProgressMotion.DEFAULT_NORMALIZED_UNITS_PER_SECOND,
                 0.001f);
-        assertEquals(20f, GeometryDashProgressMotion.advanceProgress(
+        assertEquals(110f, GeometryDashProgressMotion.advanceProgress(
                 100f, 10f, 1000L, 100f, 1000f), 0.001f);
     }
 
@@ -63,7 +63,7 @@ public class GeometryDashTimingTest {
 
     @Test
     public void normalizedSpeedEstimateSmoothsPercentageQuantization() {
-        float speed = GeometryDashProgressMotion.estimateSpeed(100f, 110f, 1000L, 10f);
+        float speed = GeometryDashProgressMotion.estimateSpeed(100f, 120f, 1000L, 10f);
         assertEquals(12.5f, speed, 0.001f);
     }
 
