@@ -15,7 +15,7 @@ public class GeometryDashLevelTimelineTest {
                 100f, 1100f, Collections.emptyList(), 1f);
         assertEquals(0L, timeline.timeAtX(100f));
         assertEquals(1605L, timeline.timeAtX(600f));
-        assertEquals(3210L, timeline.getDurationMs());
+        assertEquals(3209L, timeline.getDurationMs());
     }
 
     @Test
@@ -43,9 +43,10 @@ public class GeometryDashLevelTimelineTest {
                                 1000f, GeometryDashLevelTimeline.FAST_SPEED_UNITS_PER_SECOND)),
                 1f);
 
-        long expected = Math.round(500000.0 / 311.58)
-                + Math.round(500000.0 / 251.16)
-                + Math.round(500000.0 / 387.42);
+        long expected = Math.round(
+                500000.0 / 311.58
+                        + 500000.0 / 251.16
+                        + 500000.0 / 387.42);
         assertEquals(expected, timeline.getDurationMs());
     }
 
@@ -73,7 +74,7 @@ public class GeometryDashLevelTimelineTest {
     public void hazardLeadSubtractsMillisecondsAndClampsAtStart() {
         GeometryDashLevelTimeline timeline = new GeometryDashLevelTimeline(
                 0f, 3115.8f, Collections.emptyList(), 1f);
-        assertEquals(9820L, timeline.timeBeforeX(1000f, 180L));
+        assertEquals(9820L, timeline.timeBeforeX(3115.8f, 180L));
         assertEquals(0L, timeline.timeBeforeX(10f, 180L));
     }
 
