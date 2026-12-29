@@ -17,7 +17,6 @@ import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import org.json.JSONArray;
 
 public class ScreenAnalyzerActivity extends Activity {
     private static final int REQUEST_SCREEN_CAPTURE = 4102;
@@ -237,20 +236,8 @@ public class ScreenAnalyzerActivity extends Activity {
     }
 
     private boolean hasCompleteOfficialLevelMaps() {
-        OfficialLevelLibrary.Summary summary = OfficialLevelLibrary.getSummary(this);
-        if (summary == null || summary.levelsImported < OfficialLevelLibrary.LITE_CLASSIC_LEVEL_COUNT
-                || summary.hazards <= 0) {
-            return false;
-        }
-        for (int levelId = 1; levelId <= OfficialLevelLibrary.LITE_CLASSIC_LEVEL_COUNT; levelId++) {
-            float[] bounds = OfficialLevelLibrary.getLevelXBounds(this, levelId);
-            JSONArray events = OfficialLevelLibrary.getLevelEventSequence(this, levelId);
-            if (bounds == null || bounds.length < 2 || bounds[1] <= bounds[0]
-                    || events == null || events.length() == 0) {
-                return false;
-            }
-        }
-        return true;
+        return OfficialLevelLibrary.hasCompleteLevelMaps(
+                this, OfficialLevelLibrary.getExpectedClassicLevelCount(this));
     }
 
     private void applyLevelSpinnerCount(int count) {
