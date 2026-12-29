@@ -22,6 +22,7 @@ import java.util.List;
 public final class GeometryDashRhythmBarView extends View {
     private static final float HIT_LINE_RATIO = 0.24f;
     private static final float WORLD_UNITS_PER_WIDTH = 360f;
+    private static final long TIMELINE_LOOKAHEAD_MS = 4500L;
 
     private static final int BACKGROUND = 0xD9161E2B;
     private static final int BORDER = 0x9952627A;
@@ -34,6 +35,21 @@ public final class GeometryDashRhythmBarView extends View {
     private final List<Float> spikePositions = new ArrayList<>();
     private final List<Float> planTapPositions = new ArrayList<>();
     private final List<HoldInterval> holdIntervals = new ArrayList<>();
+    private final List<Long> timelineTapTimesMs = new ArrayList<>();
+    private final List<HoldTimeInterval> timelineHoldIntervals = new ArrayList<>();
+    private boolean timelineMode;
+    private long timelineDurationMs;
+    private long timelineElapsedMs;
+
+    private static final class HoldTimeInterval {
+        final long startMs;
+        final long endMs;
+
+        HoldTimeInterval(long startMs, long endMs) {
+            this.startMs = startMs;
+            this.endMs = endMs;
+        }
+    }
 
     /** A scheduled hold: press at startX and release at endX. */
     private static final class HoldInterval {
@@ -135,8 +151,57 @@ public final class GeometryDashRhythmBarView extends View {
         invalidate();
     }
 
+    /** Loads the original timed input pattern without converting it to fake map coordinates. */
+    public void setTimelinePattern(JSONArray events, long durationMs) {
+        spikePositions.clear();
+        planTapPositions.clear();
+        holdIntervals.clear();
+        timelineTapTimesMs.clear();
+        timelineHoldIntervals.clear();
+        patternLoaded = false;
+        timelineMode = true;
+        timelineElapsedMs = 0L;
+        timelineDurationMs = Math.max(0L, durationMs);
+
+        if (events == null || timelineDurationMs <= 0L) {
+            invalidate();
+            return;
+        }
+
+        for (int i = 0; i < events.length(); i++) {
+            JSONObject event = events.optJSONObject(i);
+            if (event == null) continue;
+            String type = event.optString("cueType", "").toUpperCase(java.util.Locale.ROOT);
+            if ("TAP".equals(type)) {
+                long at = event.optLong("timeMs", -1L);
+                if (at >= 0L && at <= timelineDurationMs) timelineTapTimesMs.add(at);
+            } else if ("HOLD".equals(type)) {
+                long start = event.optLong("startTimeMs", -1L);
+                long end = event.optLong("endTimeMs", -1L);
+                if (start >= 0L && end > start && end <= timelineDurationMs) {
+                    timelineHoldIntervals.add(new HoldTimeInterval(start, end));
+                }
+            }
+        }
+
+        Collections.sort(timelineTapTimesMs);
+        Collections.sort(timelineHoldIntervals,
+                Comparator.comparingLong(interval -> interval.startMs));
+        patternLoaded = !timelineTapTimesMs.isEmpty() || !timelineHoldIntervals.isEmpty();
+        invalidate();
+    }
+
+    /** Moves the time cursor. The same time delta always produces the same pixel delta. */
+    public void setTimelineElapsedMs(long elapsedMs) {
+        long next = Math.max(0L, Math.min(timelineDurationMs, elapsedMs));
+        if (next == timelineElapsedMs) return;
+        timelineElapsedMs = next;
+        invalidate();
+    }
+
     /** Updates the player's map coordinate and measured scroll speed. */
     public void setPlayerProgress(float progressX, float speed) {
+        timelineMode = false;
         if (!Float.isFinite(progressX) || !Float.isFinite(speed) || speed <= 0f) return;
         playerProgressX = Math.max(levelStartX, Math.min(levelEndX, progressX));
         speedUnitsPerSecond = Math.max(80f, Math.min(1200f, speed));
@@ -144,6 +209,7 @@ public final class GeometryDashRhythmBarView extends View {
     }
 
     public void clearPlayerProgress() {
+        timelineMode = false;
         if (!Float.isNaN(playerProgressX)) {
             playerProgressX = Float.NaN;
             invalidate();
@@ -183,7 +249,12 @@ public final class GeometryDashRhythmBarView extends View {
         paint.setStrokeWidth(dp(2.5f));
         canvas.drawLine(hitX, centerY - dp(12), hitX, centerY + dp(12), paint);
 
-        if (!patternLoaded || !Float.isFinite(playerProgressX)) return;
+        if (!patternLoaded) return;
+        if (timelineMode) {
+            drawTimelineCues(canvas, left, right, hitX, centerY);
+            return;
+        }
+        if (!Float.isFinite(playerProgressX)) return;
 
         for (float tapX : planTapPositions) {
             float cueScreenX = GeometryDashRhythmTrack.cueScreenX(
@@ -240,6 +311,44 @@ public final class GeometryDashRhythmBarView extends View {
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(DOT);
             canvas.drawCircle(cueScreenX, centerY, dp(4.5f), paint);
+        }
+    }
+
+    private void drawTimelineCues(Canvas canvas, float left, float right,
+                                  float hitX, float centerY) {
+        float usableWidth = right - hitX;
+        if (usableWidth <= 0f || timelineDurationMs <= 0L
+                || timelineElapsedMs >= timelineDurationMs) return;
+
+        for (long cueTime : timelineTapTimesMs) {
+            if (cueTime < timelineElapsedMs
+                    || cueTime - timelineElapsedMs > TIMELINE_LOOKAHEAD_MS) continue;
+            float cueX = GeometryDashTimelineTrack.cueScreenX(
+                    cueTime, timelineElapsedMs, hitX, usableWidth,
+                    TIMELINE_LOOKAHEAD_MS);
+            if (!Float.isFinite(cueX) || cueX < hitX || cueX > right) continue;
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(DOT);
+            canvas.drawCircle(cueX, centerY, dp(4.5f), paint);
+        }
+
+        for (HoldTimeInterval hold : timelineHoldIntervals) {
+            if (hold.endMs < timelineElapsedMs
+                    || hold.startMs - timelineElapsedMs > TIMELINE_LOOKAHEAD_MS) continue;
+            float startX = GeometryDashTimelineTrack.cueScreenX(
+                    hold.startMs, timelineElapsedMs, hitX, usableWidth,
+                    TIMELINE_LOOKAHEAD_MS);
+            float endX = GeometryDashTimelineTrack.cueScreenX(
+                    hold.endMs, timelineElapsedMs, hitX, usableWidth,
+                    TIMELINE_LOOKAHEAD_MS);
+            if (!Float.isFinite(startX) || !Float.isFinite(endX)) continue;
+
+            rect.set(Math.max(hitX, startX), centerY - dp(3.5f),
+                    Math.min(right, endX), centerY + dp(3.5f));
+            if (rect.width() <= 0f) continue;
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(DOT);
+            canvas.drawRoundRect(rect, dp(3.5f), dp(3.5f), paint);
         }
     }
 

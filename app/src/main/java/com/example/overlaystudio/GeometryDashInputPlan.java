@@ -43,20 +43,33 @@ public final class GeometryDashInputPlan {
         final float x;
         final float startX;
         final float endX;
+        final long timeMs;
+        final long endTimeMs;
 
-        private Cue(String type, float x, float startX, float endX) {
+        private Cue(String type, float x, float startX, float endX,
+                    long timeMs, long endTimeMs) {
             this.type = type;
             this.x = x;
             this.startX = startX;
             this.endX = endX;
+            this.timeMs = timeMs;
+            this.endTimeMs = endTimeMs;
         }
 
         static Cue tap(float x) {
-            return new Cue("TAP", x, Float.NaN, Float.NaN);
+            return new Cue("TAP", x, Float.NaN, Float.NaN, -1L, -1L);
+        }
+
+        static Cue tap(float x, long timeMs) {
+            return new Cue("TAP", x, Float.NaN, Float.NaN, timeMs, -1L);
         }
 
         static Cue hold(float startX, float endX) {
-            return new Cue("HOLD", Float.NaN, startX, endX);
+            return new Cue("HOLD", Float.NaN, startX, endX, -1L, -1L);
+        }
+
+        static Cue hold(float startX, float endX, long startTimeMs, long endTimeMs) {
+            return new Cue("HOLD", Float.NaN, startX, endX, startTimeMs, endTimeMs);
         }
     }
 
@@ -196,10 +209,12 @@ public final class GeometryDashInputPlan {
             long holdTicks = Math.max(0L, transition.tick - activePressTick);
             float startX = mapTick(activePressTick, lastTick, minimumX, maximumX);
             if (holdTicks <= TAP_MAX_HOLD_TICKS) {
-                cues.add(Cue.tap(startX));
+                cues.add(Cue.tap(startX, ticksToMilliseconds(activePressTick)));
             } else {
                 float endX = mapTick(transition.tick, lastTick, minimumX, maximumX);
-                cues.add(Cue.hold(startX, endX));
+                cues.add(Cue.hold(startX, endX,
+                        ticksToMilliseconds(activePressTick),
+                        ticksToMilliseconds(transition.tick)));
             }
             activePressTick = -1L;
         }
@@ -208,7 +223,8 @@ public final class GeometryDashInputPlan {
         // The game clears while that input is active, so preserve its final press
         // as a tap cue rather than discarding the entire level schedule.
         if (activePressTick >= 0L) {
-            cues.add(Cue.tap(mapTick(activePressTick, lastTick, minimumX, maximumX)));
+            cues.add(Cue.tap(mapTick(activePressTick, lastTick, minimumX, maximumX),
+                    ticksToMilliseconds(activePressTick)));
         }
         return cues.isEmpty() ? null : cues;
     }
@@ -222,9 +238,14 @@ public final class GeometryDashInputPlan {
                 event.put("cueType", cue.type);
                 if ("TAP".equals(cue.type)) {
                     event.put("x", cue.x);
+                    if (cue.timeMs >= 0L) event.put("timeMs", cue.timeMs);
                 } else {
                     event.put("startX", cue.startX);
                     event.put("endX", cue.endX);
+                    if (cue.timeMs >= 0L) {
+                        event.put("startTimeMs", cue.timeMs);
+                        event.put("endTimeMs", cue.endTimeMs);
+                    }
                 }
                 events.put(event);
             }
@@ -232,6 +253,54 @@ public final class GeometryDashInputPlan {
             return null;
         }
         return events;
+    }
+
+    /** Returns the full reference-plan runtime, including the final release. */
+    public static long getPlanDurationMs(Context context, int levelId) {
+        if (context == null || levelId < FIRST_LEVEL || levelId > LAST_LITE_LEVEL) {
+            return -1L;
+        }
+        int group = ((levelId - 1) / LEVELS_PER_ASSET) + 1;
+        String assetPath = String.format(Locale.US,
+                "geometry_dash_plans/plans_%02d.txt", group);
+        String contents = readPlanAsset(context, assetPath);
+        return parsePlanDurationMs(contents, levelId);
+    }
+
+    static long parsePlanDurationMs(String contents, int levelId) {
+        if (contents == null || levelId < FIRST_LEVEL || levelId > LAST_LITE_LEVEL) {
+            return -1L;
+        }
+        boolean inSelectedLevel = false;
+        boolean foundSelectedLevel = false;
+        long lastTick = -1L;
+        for (String rawLine : contents.split("\\r?\\n")) {
+            String line = rawLine.trim();
+            if (line.startsWith("LEVEL ")) {
+                if (inSelectedLevel) break;
+                inSelectedLevel = line.equals("LEVEL " + levelId);
+                if (inSelectedLevel) foundSelectedLevel = true;
+                continue;
+            }
+            if (!inSelectedLevel || !line.startsWith("input=")) continue;
+            String[] columns = line.substring("input=".length()).split(",");
+            if (columns.length != 2) return -1L;
+            try {
+                long tick = Long.parseLong(columns[0].trim());
+                int pressed = Integer.parseInt(columns[1].trim());
+                if (tick < 0L || (pressed != 0 && pressed != 1)
+                        || tick < lastTick) return -1L;
+                lastTick = tick;
+            } catch (NumberFormatException error) {
+                return -1L;
+            }
+        }
+        if (!foundSelectedLevel || lastTick <= 0L) return -1L;
+        return ticksToMilliseconds(lastTick);
+    }
+
+    static long ticksToMilliseconds(long ticks) {
+        return Math.round(ticks * (1000d / 240d));
     }
 
     private static float mapTick(long tick, long lastTick,

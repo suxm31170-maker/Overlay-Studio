@@ -28,7 +28,6 @@ public class ScreenAnalyzerActivity extends Activity {
     private Spinner levelSpinner;
     private boolean launchGameAfterCapture;
     private boolean levelPatternsReady;
-    private boolean geometryImportStarted;
     private String levelPatternError = "Bundled rhythm schedules are unavailable.";
 
     private int dp(float value) {
@@ -62,9 +61,9 @@ public class ScreenAnalyzerActivity extends Activity {
 
         TextView description = new TextView(this);
         description.setText(
-                "Overlay Studio automatically checks the installed game for actual obstacle " +
-                "positions. If those files cannot be read, it falls back to bundled experimental " +
-                "timing schedules. Screen sharing tracks your progress along the rhythm bar."
+                "The selected level has a bundled reference input pattern. The rhythm bar " +
+                "scrolls at a constant rate from the original 240 Hz timestamps. Screen OCR " +
+                "only synchronizes the start and restarts; it does not control scrolling."
         );
         description.setTextSize(14);
         description.setTextColor(0xFF58677D);
@@ -113,8 +112,8 @@ public class ScreenAnalyzerActivity extends Activity {
 
         TextView levelInfo = new TextView(this);
         levelInfo.setText(
-                "No manual import or file copying is needed. Overlay Studio checks the installed " +
-                "game data automatically and keeps a fallback schedule available."
+                "No level files need to be imported. The original press and release timestamps " +
+                "from the selected level's bundled reference pattern drive the rhythm bar."
         );
         levelInfo.setTextSize(12);
         levelInfo.setTextColor(0xFF58677D);
@@ -179,44 +178,8 @@ public class ScreenAnalyzerActivity extends Activity {
 
         levelPatternsReady = true;
         applyLevelSpinnerCount(supportedLevelCount);
-        updateStatus("Bundled schedules ready. Checking the installed game for exact obstacle positions...");
-        startOptionalLevelGeometryImport(supportedLevelCount);
-    }
-
-    /**
-     * Imports the official level geometry locally in the background. When this
-     * succeeds, the overlay switches from approximate timing schedules to actual
-     * obstacle coordinates. If Android cannot read the game assets, the bundled
-     * schedules remain available as an explicitly experimental fallback.
-     */
-    private void startOptionalLevelGeometryImport(int expectedLevelCount) {
-        if (geometryImportStarted) return;
-        geometryImportStarted = true;
-
-        OfficialLevelLibrary.Summary cached = OfficialLevelLibrary.getSummary(this);
-        if (cached != null && cached.levelsImported >= expectedLevelCount) {
-            updateStatus("Official level geometry is already cached. Obstacle-based cues are ready.");
-            notifyOverlayProfileChanged();
-            return;
-        }
-
-        Thread importer = new Thread(() -> {
-            OfficialLevelLibrary.ImportResult result =
-                    OfficialLevelLibrary.importFromInstalledGame(getApplicationContext());
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                if (result.success) {
-                    notifyOverlayProfileChanged();
-                    updateStatus("Loaded " + result.levelsImported
-                            + " official levels and " + result.totalObjects
-                            + " objects. Rhythm cues now use actual obstacle positions.");
-                } else {
-                    updateStatus("Using experimental bundled timing cues because the installed "
-                            + "level geometry could not be read: " + result.message);
-                }
-            });
-        }, "OverlayStudioLevelGeometryImport");
-        importer.start();
+        updateStatus("Bundled timestamp patterns ready for all "
+                + supportedLevelCount + " classic Lite levels. The rhythm bar uses constant-speed playback.");
     }
 
     private void applyLevelSpinnerCount(int count) {

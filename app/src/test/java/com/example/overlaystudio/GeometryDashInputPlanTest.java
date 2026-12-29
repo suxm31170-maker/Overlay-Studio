@@ -26,10 +26,14 @@ public class GeometryDashInputPlanTest {
         assertEquals(3, cues.size());
         assertEquals("TAP", cues.get(0).type);
         assertEquals(312.5f, cues.get(0).x, 0.01f);
+        assertEquals(42L, cues.get(0).timeMs);
         assertEquals("HOLD", cues.get(1).type);
         assertEquals(625f, cues.get(1).startX, 0.01f);
         assertEquals(875f, cues.get(1).endX, 0.01f);
+        assertEquals(83L, cues.get(1).timeMs);
+        assertEquals(117L, cues.get(1).endTimeMs);
         assertEquals("TAP", cues.get(2).type);
+        assertEquals(125L, cues.get(2).timeMs);
     }
 
     @Test
@@ -50,6 +54,14 @@ public class GeometryDashInputPlanTest {
         assertEquals(2, cues.size());
         assertEquals(312.5f, cues.get(0).x, 0.01f);
         assertEquals(937.5f, cues.get(1).x, 0.01f);
+    }
+
+    @Test
+    public void parsesExactPlanRuntimeFromLastPhysicsTick() {
+        String plan = "LEVEL 1\\ninput=10,1\\ninput=12,0\\ninput=30,1\\ninput=32,0\\n"
+                + "LEVEL 2\\ninput=100,1\\ninput=200,0\\n";
+        assertEquals(133L, GeometryDashInputPlan.parsePlanDurationMs(plan, 1));
+        assertEquals(833L, GeometryDashInputPlan.parsePlanDurationMs(plan, 2));
     }
 
     @Test

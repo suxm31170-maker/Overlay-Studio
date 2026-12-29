@@ -89,6 +89,10 @@ public class ScreenCaptureService extends Service {
     private volatile long latestNumericProgressAt;
     private final GeometryDashProgressStabilizer progressStabilizer =
             new GeometryDashProgressStabilizer();
+    private long pendingTimelineRestartAt;
+    private int pendingTimelineRestartPercent = -1;
+    private int cachedTimelineLevelId = -1;
+    private long cachedTimelineDurationMs = -1L;
     private boolean resourcesReleased = true;
 
     @Override
@@ -128,6 +132,14 @@ public class ScreenCaptureService extends Service {
 
             resourcesReleased = false;
             progressStabilizer.reset();
+            pendingTimelineRestartAt = 0L;
+            pendingTimelineRestartPercent = -1;
+            cachedTimelineLevelId = -1;
+            cachedTimelineDurationMs = -1L;
+            getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE).edit()
+                    .putLong("geometry_dash_timeline_start_at", 0L)
+                    .putBoolean("geometry_dash_timeline_running", false)
+                    .apply();
             latestNumericProgressPercent = -1f;
             latestNumericProgressAt = 0L;
             latestProgressPercent = -1f;
@@ -401,12 +413,13 @@ public class ScreenCaptureService extends Service {
             }
 
             final Bitmap ocrBitmap = crop;
+            final long capturedAt = now;
             percentageTextRecognizer.process(InputImage.fromBitmap(ocrBitmap, 0))
                     .addOnSuccessListener(result -> {
                         int percent = GeometryDashPercentageReader.parseHudPercent(result.getText());
-                        postPercentageOcrResult(percent);
+                        postPercentageOcrResult(percent, capturedAt);
                     })
-                    .addOnFailureListener(error -> postPercentageOcrResult(-1))
+                    .addOnFailureListener(error -> postPercentageOcrResult(-1, capturedAt))
                     .addOnCompleteListener(task -> {
                         if (!ocrBitmap.isRecycled()) ocrBitmap.recycle();
                     });
@@ -416,7 +429,7 @@ public class ScreenCaptureService extends Service {
         }
     }
 
-    private void postPercentageOcrResult(int percent) {
+    private void postPercentageOcrResult(int percent, long frameCapturedAt) {
         Handler handler = frameHandler;
         if (handler == null) {
             percentageOcrInFlight.set(false);
@@ -428,9 +441,37 @@ public class ScreenCaptureService extends Service {
 
             long now = SystemClock.elapsedRealtime();
             if (percent >= 0 && percent <= 100) {
+                int previousStablePercent = latestNumericProgressPercent < 0f
+                        ? -1 : Math.round(latestNumericProgressPercent);
+
+                if (previousStablePercent >= 25 && percent <= 20
+                        && percent < previousStablePercent - 5) {
+                    if (pendingTimelineRestartAt == 0L
+                            || frameCapturedAt - pendingTimelineRestartAt > 1500L) {
+                        pendingTimelineRestartAt = frameCapturedAt;
+                        pendingTimelineRestartPercent = percent;
+                    }
+                } else if (pendingTimelineRestartAt > 0L
+                        && frameCapturedAt - pendingTimelineRestartAt > 1500L) {
+                    pendingTimelineRestartAt = 0L;
+                    pendingTimelineRestartPercent = -1;
+                }
+
                 int stablePercent = progressStabilizer.observe(
-                        percent, now, PERCENTAGE_OCR_STALE_MS);
+                        percent, frameCapturedAt, PERCENTAGE_OCR_STALE_MS);
                 if (stablePercent >= 0) {
+                    if (previousStablePercent < 0) {
+                        startRhythmTimeline(frameCapturedAt, stablePercent);
+                    } else if (stablePercent < previousStablePercent) {
+                        long restartAt = pendingTimelineRestartAt > 0L
+                                ? pendingTimelineRestartAt : frameCapturedAt;
+                        int restartPercent = pendingTimelineRestartPercent >= 0
+                                ? pendingTimelineRestartPercent : stablePercent;
+                        startRhythmTimeline(restartAt, restartPercent);
+                        pendingTimelineRestartAt = 0L;
+                        pendingTimelineRestartPercent = -1;
+                    }
+
                     latestNumericProgressPercent = stablePercent;
                     latestNumericProgressAt = progressStabilizer.getLastAcceptedAt();
                 }
@@ -438,6 +479,26 @@ public class ScreenCaptureService extends Service {
             updateProgressEstimate(now);
             publishMetrics();
         });
+    }
+
+    private void startRhythmTimeline(long frameTimeMs, int progressPercent) {
+        int levelId = getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE)
+                .getInt("geometry_dash_selected_level_id", 1);
+        if (levelId != cachedTimelineLevelId || cachedTimelineDurationMs <= 0L) {
+            cachedTimelineLevelId = levelId;
+            cachedTimelineDurationMs = GeometryDashInputPlan.getPlanDurationMs(this, levelId);
+        }
+        if (cachedTimelineDurationMs <= 0L) return;
+
+        float fraction = Math.max(0f, Math.min(100f, progressPercent)) / 100f;
+        long estimatedElapsedMs = Math.round(cachedTimelineDurationMs * fraction);
+        long startAt = Math.max(1L, frameTimeMs - estimatedElapsedMs);
+        getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE).edit()
+                .putLong("geometry_dash_timeline_start_at", startAt)
+                .putLong("geometry_dash_timeline_duration_ms", cachedTimelineDurationMs)
+                .putFloat("geometry_dash_timeline_sync_percent", progressPercent)
+                .putBoolean("geometry_dash_timeline_running", true)
+                .apply();
     }
 
     private void updateProgressEstimate(long now) {
@@ -559,6 +620,12 @@ public class ScreenCaptureService extends Service {
         }
         scrollTracker.reset();
         progressStabilizer.reset();
+        pendingTimelineRestartAt = 0L;
+        pendingTimelineRestartPercent = -1;
+        getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE).edit()
+                .putLong("geometry_dash_timeline_start_at", 0L)
+                .putBoolean("geometry_dash_timeline_running", false)
+                .apply();
 
         if (displayManager != null && displayListener != null) {
             try {
