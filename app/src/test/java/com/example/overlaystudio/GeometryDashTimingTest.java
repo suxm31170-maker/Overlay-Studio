@@ -68,6 +68,20 @@ public class GeometryDashTimingTest {
     }
 
     @Test
+    public void adjacentSpikePiecesBecomeOneJumpCue() {
+        java.util.List<Float> grouped = GeometryDashTiming.collapseSpikeClusters(
+                java.util.Arrays.asList(300f, 330f, 360f, 480f, 510f));
+        assertEquals(java.util.Arrays.asList(300f, 480f), grouped);
+    }
+
+    @Test
+    public void spikeClustersAreSortedAndIgnoreInvalidValues() {
+        java.util.List<Float> grouped = GeometryDashTiming.collapseSpikeClusters(
+                java.util.Arrays.asList(500f, Float.NaN, 100f, 130f, 1000f));
+        assertEquals(java.util.Arrays.asList(100f, 500f, 1000f), grouped);
+    }
+
+    @Test
     public void invalidCueInputsReturnNaN() {
         assertTrue(Float.isNaN(GeometryDashTiming.jumpCueWorldX(Float.NaN, 300f)));
         assertTrue(Float.isNaN(GeometryDashTiming.jumpCueWorldX(100f, 0f)));
