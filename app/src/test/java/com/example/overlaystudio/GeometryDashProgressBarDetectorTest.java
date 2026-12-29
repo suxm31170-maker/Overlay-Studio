@@ -35,6 +35,19 @@ public class GeometryDashProgressBarDetectorTest {
     }
 
     @Test
+    public void detectsSmallNonIntegerHudProgress() {
+        int width = 320;
+        int height = 180;
+        GeometryDashProgressBarDetector.Result result =
+                GeometryDashProgressBarDetector.detect(
+                        screenWithProgress(width, height, 7), width, height);
+
+        assertTrue(result.found);
+        assertTrue(result.confidence >= 0.55f);
+        assertEquals(7f, result.progressPercent, 2f);
+    }
+
+    @Test
     public void detectsCompletedProgressBar() {
         int width = 320;
         int height = 180;

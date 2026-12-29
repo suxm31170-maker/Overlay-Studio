@@ -100,6 +100,11 @@ public class ScreenCaptureService extends Service {
     private float estimatedLevelSpeed =
             GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND;
     private int consecutiveReliableScrollFrames;
+    private float latestVisualProgressPercent = -1f;
+    private long latestVisualProgressAt;
+    private boolean hasVisualProgressAnchor;
+    private float previousVisualProgressPercent = Float.NaN;
+    private long previousVisualProgressAt;
     private boolean resourcesReleased = true;
 
     @Override
@@ -144,6 +149,11 @@ public class ScreenCaptureService extends Service {
             resetRhythmPositionTracking();
             latestNumericProgressPercent = -1f;
             latestNumericProgressAt = 0L;
+            latestVisualProgressPercent = -1f;
+            latestVisualProgressAt = 0L;
+            hasVisualProgressAnchor = false;
+            previousVisualProgressPercent = Float.NaN;
+            previousVisualProgressAt = 0L;
             latestProgressPercent = -1f;
             latestProgressUpdatedAt = 0L;
             latestProgressSamplePercent = -1f;
@@ -305,6 +315,13 @@ public class ScreenCaptureService extends Service {
             if (PROFILE_GEOMETRY_DASH.equals(profile)) {
                 GeometryDashScrollTracker.Result scroll =
                         scrollTracker.observe(pixels, sampleWidth, sampleHeight);
+                GeometryDashProgressBarDetector.Result progressBar =
+                        GeometryDashProgressBarDetector.detect(pixels, sampleWidth, sampleHeight);
+                if (progressBar.found && progressBar.confidence >= 0.55f) {
+                    latestVisualProgressPercent = progressBar.progressPercent;
+                    latestVisualProgressAt = now;
+                    updateRhythmPositionFromVisual(now, progressBar.progressPercent);
+                }
                 latestScrollSummary = scroll.reliable
                         ? String.format(Locale.getDefault(), "screen scroll %+d px", scrollTracker.getAccumulatedShiftPixels())
                         : "screen scroll: calibrating";
@@ -471,19 +488,26 @@ public class ScreenCaptureService extends Service {
                 if (stablePercent >= 0) {
                     long acceptedAt = progressStabilizer.getLastAcceptedAt();
                     boolean confirmedRestart = progressStabilizer.wasLastObservationReset();
-                    if (previousStablePercent < 0) {
-                        // The first OCR result is an absolute measurement. Align
-                        // directly even if visual startup began early or OCR was late.
-                        startRhythmPosition(acceptedAt, stablePercent);
-                    } else if (confirmedRestart || stablePercent < previousStablePercent) {
+                    boolean visualProgressFresh = latestVisualProgressAt > 0L
+                            && now >= latestVisualProgressAt
+                            && now - latestVisualProgressAt <= 700L;
+                    if (confirmedRestart || (previousStablePercent >= 0
+                            && stablePercent < previousStablePercent)) {
                         long restartAt = pendingTimelineRestartAt > 0L
                                 ? pendingTimelineRestartAt : acceptedAt;
                         int restartPercent = pendingTimelineRestartPercent >= 0
                                 ? pendingTimelineRestartPercent : stablePercent;
+                        hasVisualProgressAnchor = false;
                         startRhythmPosition(restartAt, restartPercent);
                         pendingTimelineRestartAt = 0L;
                         pendingTimelineRestartPercent = -1;
-                    } else if (stablePercent > previousStablePercent) {
+                    } else if (previousStablePercent < 0) {
+                        // Prefer the finer visual progress bar when it is working.
+                        // OCR is the absolute-position fallback, not a correction source.
+                        if (!visualProgressFresh) {
+                            startRhythmPosition(acceptedAt, stablePercent);
+                        }
+                    } else if (stablePercent > previousStablePercent && !visualProgressFresh) {
                         updateRhythmPosition(acceptedAt, stablePercent);
                     }
 
@@ -496,7 +520,7 @@ public class ScreenCaptureService extends Service {
         });
     }
 
-    private void startRhythmPosition(long frameTimeMs, int progressPercent) {
+    private void startRhythmPosition(long frameTimeMs, float progressPercent) {
         int levelId = getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE)
                 .getInt("geometry_dash_selected_level_id", 1);
         cachedPositionLevelId = levelId;
@@ -512,7 +536,65 @@ public class ScreenCaptureService extends Service {
         previousPositionSampleX = measuredX;
         previousPositionSampleAt = positionAnchorAt;
         estimatedLevelSpeed = GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND;
+        previousVisualProgressPercent = progressPercent;
+        previousVisualProgressAt = frameTimeMs;
         publishRhythmPosition();
+    }
+
+    /**
+     * Uses the fractional HUD progress-bar fill when detectable. This provides
+     * finer position updates than OCR's integer percentage, while OCR remains
+     * the fallback and retry-confirmation signal.
+     */
+    private void updateRhythmPositionFromVisual(long frameTimeMs, float progressPercent) {
+        int levelId = getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE)
+                .getInt("geometry_dash_selected_level_id", 1);
+        if (levelId != cachedPositionLevelId || !validPositionBounds(cachedPositionBounds)) {
+            cachedPositionLevelId = levelId;
+            cachedPositionBounds = OfficialLevelLibrary.getLevelXBounds(this, levelId);
+            if (!validPositionBounds(cachedPositionBounds)) return;
+            hasVisualProgressAnchor = false;
+        }
+
+        float measuredX = GeometryDashRhythmTrack.progressXFromPercent(
+                progressPercent, cachedPositionBounds[0], cachedPositionBounds[1]);
+        if (!Float.isFinite(measuredX)) return;
+
+        if (!hasVisualProgressAnchor || !Float.isFinite(previousVisualProgressPercent)
+                || previousVisualProgressAt <= 0L) {
+            positionAnchorX = measuredX;
+            positionAnchorAt = Math.max(1L, frameTimeMs);
+            previousPositionSampleX = measuredX;
+            previousPositionSampleAt = positionAnchorAt;
+            previousVisualProgressPercent = progressPercent;
+            previousVisualProgressAt = positionAnchorAt;
+            estimatedLevelSpeed = GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND;
+            hasVisualProgressAnchor = true;
+            publishRhythmPosition();
+            return;
+        }
+
+        if (frameTimeMs <= previousVisualProgressAt
+                || progressPercent <= previousVisualProgressPercent) {
+            return;
+        }
+
+        long sampleIntervalMs = frameTimeMs - previousVisualProgressAt;
+        float nextSpeed = GeometryDashTiming.estimateSpeed(
+                previousPositionSampleX, measuredX, sampleIntervalMs,
+                estimatedLevelSpeed);
+        // Use the new absolute fractional position. Small visual changes are
+        // accumulated between samples instead of being quantized to 1% steps.
+        if (sampleIntervalMs >= 150L && measuredX > previousPositionSampleX) {
+            positionAnchorX = measuredX;
+            positionAnchorAt = frameTimeMs;
+            previousPositionSampleX = measuredX;
+            previousPositionSampleAt = frameTimeMs;
+            previousVisualProgressPercent = progressPercent;
+            previousVisualProgressAt = frameTimeMs;
+            estimatedLevelSpeed = nextSpeed;
+            publishRhythmPosition();
+        }
     }
 
     private void updateRhythmPosition(long frameTimeMs, int progressPercent) {
@@ -578,6 +660,11 @@ public class ScreenCaptureService extends Service {
         cachedPositionBounds = null;
         previousPositionSampleX = Float.NaN;
         previousPositionSampleAt = 0L;
+        previousVisualProgressPercent = Float.NaN;
+        previousVisualProgressAt = 0L;
+        hasVisualProgressAnchor = false;
+        latestVisualProgressPercent = -1f;
+        latestVisualProgressAt = 0L;
         positionAnchorX = Float.NaN;
         positionAnchorAt = 0L;
         estimatedLevelSpeed = GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND;
@@ -700,6 +787,9 @@ public class ScreenCaptureService extends Service {
         latestProgressSampleAt = 0L;
         latestNumericProgressPercent = -1f;
         latestNumericProgressAt = 0L;
+        latestVisualProgressPercent = -1f;
+        latestVisualProgressAt = 0L;
+        hasVisualProgressAnchor = false;
         latestProgressSummary = "HUD progress: capture stopped";
         percentageOcrInFlight.set(false);
         if (percentageTextRecognizer != null) {
