@@ -10,8 +10,8 @@ android {
         applicationId = "com.example.overlaystudio.preview2"
         minSdk = 26
         targetSdk = 35
-        versionCode = 25
-        versionName = "1.18.2-fast-map-load"
+        versionCode = 26
+        versionName = "1.18.3-rhythm-stability"
     }
 
     compileOptions {
