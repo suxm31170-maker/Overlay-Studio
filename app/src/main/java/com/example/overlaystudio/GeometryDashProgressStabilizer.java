@@ -9,10 +9,12 @@ package com.example.overlaystudio;
 public final class GeometryDashProgressStabilizer {
     private static final float MAX_FORWARD_PERCENT_PER_SECOND = 10f;
     private static final int MIN_FORWARD_STEP_ALLOWANCE = 2;
-    private static final int RESET_CONFIRMATION_CEILING = 20;
-    private static final int MIN_PROGRESS_BEFORE_RESET = 25;
-    private static final int MAX_RESET_READING_DIFFERENCE = 12;
-    private static final long RESET_CONFIRMATION_WINDOW_MS = 1200L;
+    // A real Geometry Dash death/retry returns the HUD close to 0%.
+    // Detect it even when the player dies in the opening few seconds.
+    private static final int RESET_CONFIRMATION_CEILING = 2;
+    private static final int MIN_PROGRESS_BEFORE_RESET = 3;
+    private static final int MAX_RESET_READING_DIFFERENCE = 2;
+    private static final long RESET_CONFIRMATION_WINDOW_MS = 1800L;
 
     private int currentPercent = -1;
     private int pendingResetPercent = -1;
