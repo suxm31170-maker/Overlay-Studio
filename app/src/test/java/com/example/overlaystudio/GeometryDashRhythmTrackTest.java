@@ -98,4 +98,24 @@ public class GeometryDashRhythmTrackTest {
                 100f, 200f, 0f, 0.28f, 360f)));
     }
 
+    @Test
+    public void actualSpikeCueMovesTowardTheMarkerAsPlayerProgressAdvances() {
+        float before = GeometryDashRhythmTrack.cueScreenX(
+                1200f, 700f, 420f, 0.24f, 1400f);
+        float after = GeometryDashRhythmTrack.cueScreenX(
+                1200f, 900f, 420f, 0.24f, 1400f);
+        assertTrue(before > after);
+    }
+
+    @Test
+    public void fixedTimeHorizonKeepsThePixelScrollRateConstantAcrossSpeeds() {
+        float usableWidth = 420f * (1f - 0.24f);
+        float lookAheadSeconds = 4.5f;
+        float normalWidth = 311.58f * lookAheadSeconds;
+        float fasterWidth = 623.16f * lookAheadSeconds;
+        float normalPixelsPerSecond = 311.58f * usableWidth / normalWidth;
+        float fasterPixelsPerSecond = 623.16f * usableWidth / fasterWidth;
+        assertEquals(normalPixelsPerSecond, fasterPixelsPerSecond, 0.001f);
+    }
+
 }

@@ -595,13 +595,16 @@ public class OverlayService extends Service {
         }
 
         int levelId = capturePreferences.getInt("geometry_dash_selected_level_id", 1);
-        if (levelId < 1 || levelId > 22) levelId = 1;
+        if (levelId < 1 || levelId > OfficialLevelLibrary.LITE_CLASSIC_LEVEL_COUNT) {
+            levelId = 1;
+        }
 
-        // These bundled reference plans contain the actual scheduled press/release
-        // timestamps. Keep them as time data; do not remap them to normalized X.
-        JSONArray events = GeometryDashInputPlan.loadEvents(this, levelId);
-        long durationMs = GeometryDashInputPlan.getPlanDurationMs(this, levelId);
-        if (durationMs <= 0L || events == null || events.length() == 0) {
+        // The rhythm lane is driven by real hazard coordinates from the installed
+        // official level file, never by a prerecorded TAS button schedule.
+        JSONArray events = OfficialLevelLibrary.getLevelEventSequence(this, levelId);
+        float[] levelBounds = OfficialLevelLibrary.getLevelXBounds(this, levelId);
+        if (events == null || events.length() == 0 || levelBounds == null
+                || levelBounds.length < 2 || levelBounds[1] <= levelBounds[0]) {
             handler.removeCallbacks(rhythmPatternRetry);
             handler.postDelayed(rhythmPatternRetry, 500L);
             return;
@@ -609,7 +612,8 @@ public class OverlayService extends Service {
         handler.removeCallbacks(rhythmPatternRetry);
 
         geometryDashRhythmBarView = new GeometryDashRhythmBarView(this);
-        geometryDashRhythmBarView.setTimelinePattern(events, durationMs);
+        geometryDashRhythmBarView.setLevelPattern(
+                events, levelBounds[0], levelBounds[1]);
         geometryDashRhythmTitle = null;
         geometryDashRhythmStatus = null;
         rhythmFloatingCard = null;
@@ -663,16 +667,21 @@ public class OverlayService extends Service {
 
         int levelId = getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE)
                 .getInt("geometry_dash_selected_level_id", 1);
-        if (levelId < 1 || levelId > 22) return;
+        if (levelId < 1 || levelId > OfficialLevelLibrary.LITE_CLASSIC_LEVEL_COUNT) return;
 
-        JSONArray events = GeometryDashInputPlan.loadEvents(this, levelId);
-        long durationMs = GeometryDashInputPlan.getPlanDurationMs(this, levelId);
-        if (durationMs <= 0L || events == null || events.length() == 0) return;
+        JSONArray events = OfficialLevelLibrary.getLevelEventSequence(this, levelId);
+        float[] levelBounds = OfficialLevelLibrary.getLevelXBounds(this, levelId);
+        if (events == null || events.length() == 0 || levelBounds == null
+                || levelBounds.length < 2 || levelBounds[1] <= levelBounds[0]) {
+            geometryDashRhythmBarView.setLevelPattern(null, 0f, 0f);
+            return;
+        }
 
-        geometryDashRhythmBarView.setTimelinePattern(events, durationMs);
+        geometryDashRhythmBarView.setLevelPattern(
+                events, levelBounds[0], levelBounds[1]);
         getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE).edit()
-                .putLong("geometry_dash_timeline_start_at", 0L)
-                .putBoolean("geometry_dash_timeline_running", false)
+                .putFloat("geometry_dash_progress_anchor_x", -1f)
+                .putLong("geometry_dash_progress_anchor_at", 0L)
                 .apply();
     }
 
@@ -782,16 +791,25 @@ public class OverlayService extends Service {
             return;
         }
 
-        // OCR only establishes the run's start/restart time. It never changes
-        // the scrolling speed or individual cue positions.
-        long timelineStartAt =
-                preferences.getLong("geometry_dash_timeline_start_at", 0L);
+        // The map supplies each hazard's true X coordinate. HUD progress anchors
+        // the player, and the measured level speed advances that anchor smoothly.
         long now = SystemClock.elapsedRealtime();
-        if (timelineStartAt <= 0L || now < timelineStartAt) {
-            geometryDashRhythmBarView.setTimelineElapsedMs(0L);
+        long sampleAt = preferences.getLong("geometry_dash_progress_updated_at", 0L);
+        long anchorAt = preferences.getLong("geometry_dash_progress_anchor_at", 0L);
+        float anchorX = preferences.getFloat("geometry_dash_progress_anchor_x", -1f);
+        float speed = preferences.getFloat(
+                "geometry_dash_speed_units_per_second",
+                GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND);
+        if (sampleAt <= 0L || now < sampleAt
+                || now - sampleAt > 1800L || anchorAt <= 0L
+                || !Float.isFinite(anchorX) || anchorX < 0f) {
+            geometryDashRhythmBarView.clearPlayerProgress();
             return;
         }
-        geometryDashRhythmBarView.setTimelineElapsedMs(now - timelineStartAt);
+
+        float progressX = GeometryDashTiming.advanceProgress(
+                anchorX, speed, Math.max(0L, now - anchorAt));
+        geometryDashRhythmBarView.setPlayerProgress(progressX, speed);
     }
 
     private void saveOverlayPosition() {

@@ -91,8 +91,14 @@ public class ScreenCaptureService extends Service {
             new GeometryDashProgressStabilizer();
     private long pendingTimelineRestartAt;
     private int pendingTimelineRestartPercent = -1;
-    private int cachedTimelineLevelId = -1;
-    private long cachedTimelineDurationMs = -1L;
+    private int cachedPositionLevelId = -1;
+    private float[] cachedPositionBounds;
+    private float previousPositionSampleX = Float.NaN;
+    private long previousPositionSampleAt;
+    private float positionAnchorX = Float.NaN;
+    private long positionAnchorAt;
+    private float estimatedLevelSpeed =
+            GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND;
     private boolean resourcesReleased = true;
 
     @Override
@@ -134,12 +140,7 @@ public class ScreenCaptureService extends Service {
             progressStabilizer.reset();
             pendingTimelineRestartAt = 0L;
             pendingTimelineRestartPercent = -1;
-            cachedTimelineLevelId = -1;
-            cachedTimelineDurationMs = -1L;
-            getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE).edit()
-                    .putLong("geometry_dash_timeline_start_at", 0L)
-                    .putBoolean("geometry_dash_timeline_running", false)
-                    .apply();
+            resetRhythmPositionTracking();
             latestNumericProgressPercent = -1f;
             latestNumericProgressAt = 0L;
             latestProgressPercent = -1f;
@@ -460,16 +461,19 @@ public class ScreenCaptureService extends Service {
                 int stablePercent = progressStabilizer.observe(
                         percent, frameCapturedAt, PERCENTAGE_OCR_STALE_MS);
                 if (stablePercent >= 0) {
+                    long acceptedAt = progressStabilizer.getLastAcceptedAt();
                     if (previousStablePercent < 0) {
-                        startRhythmTimeline(frameCapturedAt, stablePercent);
+                        startRhythmPosition(acceptedAt, stablePercent);
                     } else if (stablePercent < previousStablePercent) {
                         long restartAt = pendingTimelineRestartAt > 0L
-                                ? pendingTimelineRestartAt : frameCapturedAt;
+                                ? pendingTimelineRestartAt : acceptedAt;
                         int restartPercent = pendingTimelineRestartPercent >= 0
                                 ? pendingTimelineRestartPercent : stablePercent;
-                        startRhythmTimeline(restartAt, restartPercent);
+                        startRhythmPosition(restartAt, restartPercent);
                         pendingTimelineRestartAt = 0L;
                         pendingTimelineRestartPercent = -1;
+                    } else if (stablePercent > previousStablePercent) {
+                        updateRhythmPosition(acceptedAt, stablePercent);
                     }
 
                     latestNumericProgressPercent = stablePercent;
@@ -481,23 +485,96 @@ public class ScreenCaptureService extends Service {
         });
     }
 
-    private void startRhythmTimeline(long frameTimeMs, int progressPercent) {
+    private void startRhythmPosition(long frameTimeMs, int progressPercent) {
         int levelId = getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE)
                 .getInt("geometry_dash_selected_level_id", 1);
-        if (levelId != cachedTimelineLevelId || cachedTimelineDurationMs <= 0L) {
-            cachedTimelineLevelId = levelId;
-            cachedTimelineDurationMs = GeometryDashInputPlan.getPlanDurationMs(this, levelId);
-        }
-        if (cachedTimelineDurationMs <= 0L) return;
+        cachedPositionLevelId = levelId;
+        cachedPositionBounds = OfficialLevelLibrary.getLevelXBounds(this, levelId);
+        if (!validPositionBounds(cachedPositionBounds)) return;
 
-        float fraction = Math.max(0f, Math.min(100f, progressPercent)) / 100f;
-        long estimatedElapsedMs = Math.round(cachedTimelineDurationMs * fraction);
-        long startAt = Math.max(1L, frameTimeMs - estimatedElapsedMs);
+        float measuredX = GeometryDashRhythmTrack.progressXFromPercent(
+                progressPercent, cachedPositionBounds[0], cachedPositionBounds[1]);
+        if (!Float.isFinite(measuredX)) return;
+
+        positionAnchorX = measuredX;
+        positionAnchorAt = Math.max(1L, frameTimeMs);
+        previousPositionSampleX = measuredX;
+        previousPositionSampleAt = positionAnchorAt;
+        estimatedLevelSpeed = GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND;
+        publishRhythmPosition();
+    }
+
+    private void updateRhythmPosition(long frameTimeMs, int progressPercent) {
+        int levelId = getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE)
+                .getInt("geometry_dash_selected_level_id", 1);
+        if (levelId != cachedPositionLevelId || !validPositionBounds(cachedPositionBounds)) {
+            startRhythmPosition(frameTimeMs, progressPercent);
+            return;
+        }
+
+        float measuredX = GeometryDashRhythmTrack.progressXFromPercent(
+                progressPercent, cachedPositionBounds[0], cachedPositionBounds[1]);
+        if (!Float.isFinite(measuredX) || !Float.isFinite(previousPositionSampleX)
+                || previousPositionSampleAt <= 0L || frameTimeMs <= previousPositionSampleAt
+                || measuredX <= previousPositionSampleX) {
+            return;
+        }
+
+        long sampleIntervalMs = frameTimeMs - previousPositionSampleAt;
+        if (sampleIntervalMs > 5000L) {
+            // OCR was missing for too long. Re-anchor rather than extrapolating
+            // through an unknown section of the level.
+            positionAnchorX = measuredX;
+            positionAnchorAt = frameTimeMs;
+            estimatedLevelSpeed = GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND;
+        } else if (sampleIntervalMs >= 150L) {
+            float nextSpeed = GeometryDashTiming.estimateSpeed(
+                    previousPositionSampleX, measuredX, sampleIntervalMs,
+                    estimatedLevelSpeed);
+            float predictedX = GeometryDashTiming.advanceProgress(
+                    positionAnchorX, estimatedLevelSpeed,
+                    Math.max(0L, frameTimeMs - positionAnchorAt));
+            positionAnchorX = GeometryDashTiming.smoothPositionAnchor(
+                    predictedX, measuredX);
+            positionAnchorAt = frameTimeMs;
+            estimatedLevelSpeed = nextSpeed;
+        } else {
+            return;
+        }
+
+        previousPositionSampleX = measuredX;
+        previousPositionSampleAt = frameTimeMs;
+        publishRhythmPosition();
+    }
+
+    private boolean validPositionBounds(float[] bounds) {
+        return bounds != null && bounds.length >= 2
+                && Float.isFinite(bounds[0]) && Float.isFinite(bounds[1])
+                && bounds[1] > bounds[0];
+    }
+
+    private void publishRhythmPosition() {
+        if (!Float.isFinite(positionAnchorX) || positionAnchorAt <= 0L) return;
         getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE).edit()
-                .putLong("geometry_dash_timeline_start_at", startAt)
-                .putLong("geometry_dash_timeline_duration_ms", cachedTimelineDurationMs)
-                .putFloat("geometry_dash_timeline_sync_percent", progressPercent)
-                .putBoolean("geometry_dash_timeline_running", true)
+                .putFloat("geometry_dash_progress_anchor_x", positionAnchorX)
+                .putLong("geometry_dash_progress_anchor_at", positionAnchorAt)
+                .putFloat("geometry_dash_speed_units_per_second", estimatedLevelSpeed)
+                .apply();
+    }
+
+    private void resetRhythmPositionTracking() {
+        cachedPositionLevelId = -1;
+        cachedPositionBounds = null;
+        previousPositionSampleX = Float.NaN;
+        previousPositionSampleAt = 0L;
+        positionAnchorX = Float.NaN;
+        positionAnchorAt = 0L;
+        estimatedLevelSpeed = GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND;
+        getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE).edit()
+                .putFloat("geometry_dash_progress_anchor_x", -1f)
+                .putLong("geometry_dash_progress_anchor_at", 0L)
+                .putFloat("geometry_dash_speed_units_per_second",
+                        GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND)
                 .apply();
     }
 
@@ -622,10 +699,7 @@ public class ScreenCaptureService extends Service {
         progressStabilizer.reset();
         pendingTimelineRestartAt = 0L;
         pendingTimelineRestartPercent = -1;
-        getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE).edit()
-                .putLong("geometry_dash_timeline_start_at", 0L)
-                .putBoolean("geometry_dash_timeline_running", false)
-                .apply();
+        resetRhythmPositionTracking();
 
         if (displayManager != null && displayListener != null) {
             try {

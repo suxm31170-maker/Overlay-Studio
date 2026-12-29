@@ -21,7 +21,7 @@ import java.util.List;
  */
 public final class GeometryDashRhythmBarView extends View {
     private static final float HIT_LINE_RATIO = 0.24f;
-    private static final float WORLD_UNITS_PER_WIDTH = 360f;
+    private static final float LOOKAHEAD_SECONDS = 4.5f;
     private static final long TIMELINE_LOOKAHEAD_MS = 4500L;
 
     private static final int BACKGROUND = 0xD9161E2B;
@@ -67,6 +67,8 @@ public final class GeometryDashRhythmBarView extends View {
     private float playerProgressX = Float.NaN;
     private float speedUnitsPerSecond =
             GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND;
+    private float worldUnitsPerWidth =
+            GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND * LOOKAHEAD_SECONDS;
     private boolean patternLoaded;
 
     public GeometryDashRhythmBarView(Context context) {
@@ -97,6 +99,7 @@ public final class GeometryDashRhythmBarView extends View {
         planTapPositions.clear();
         holdIntervals.clear();
         patternLoaded = false;
+        timelineMode = false;
         playerProgressX = Float.NaN;
 
         if (!Float.isFinite(minimumX) || !Float.isFinite(maximumX)
@@ -205,6 +208,9 @@ public final class GeometryDashRhythmBarView extends View {
         if (!Float.isFinite(progressX) || !Float.isFinite(speed) || speed <= 0f) return;
         playerProgressX = Math.max(levelStartX, Math.min(levelEndX, progressX));
         speedUnitsPerSecond = Math.max(80f, Math.min(1200f, speed));
+        // Keep a fixed time horizon on screen. A speed portal changes the world
+        // distance represented by the bar, not the pixel-per-second scrolling rate.
+        worldUnitsPerWidth = speedUnitsPerSecond * LOOKAHEAD_SECONDS;
         invalidate();
     }
 
@@ -259,7 +265,7 @@ public final class GeometryDashRhythmBarView extends View {
         for (float tapX : planTapPositions) {
             float cueScreenX = GeometryDashRhythmTrack.cueScreenX(
                     tapX, playerProgressX, width,
-                    HIT_LINE_RATIO, WORLD_UNITS_PER_WIDTH);
+                    HIT_LINE_RATIO, worldUnitsPerWidth);
             if (!Float.isFinite(cueScreenX)
                     || cueScreenX < hitX - dp(2)
                     || cueScreenX > right + dp(2)) {
@@ -274,10 +280,10 @@ public final class GeometryDashRhythmBarView extends View {
         for (HoldInterval hold : holdIntervals) {
             float holdStartScreenX = GeometryDashRhythmTrack.cueScreenX(
                     hold.startX, playerProgressX, width,
-                    HIT_LINE_RATIO, WORLD_UNITS_PER_WIDTH);
+                    HIT_LINE_RATIO, worldUnitsPerWidth);
             float holdWidth = GeometryDashRhythmTrack.cueScreenWidth(
                     hold.startX, hold.endX, width,
-                    HIT_LINE_RATIO, WORLD_UNITS_PER_WIDTH);
+                    HIT_LINE_RATIO, worldUnitsPerWidth);
             float holdEndScreenX = holdStartScreenX + holdWidth;
             if (!Float.isFinite(holdStartScreenX) || !Float.isFinite(holdEndScreenX)
                     || holdEndScreenX < left || holdStartScreenX > right) {
@@ -301,7 +307,7 @@ public final class GeometryDashRhythmBarView extends View {
                     spikeX, speedUnitsPerSecond);
             float cueScreenX = GeometryDashRhythmTrack.cueScreenX(
                     jumpCueX, playerProgressX, width,
-                    HIT_LINE_RATIO, WORLD_UNITS_PER_WIDTH);
+                    HIT_LINE_RATIO, worldUnitsPerWidth);
             if (!Float.isFinite(cueScreenX)
                     || cueScreenX < hitX - dp(2)
                     || cueScreenX > right + dp(2)) {

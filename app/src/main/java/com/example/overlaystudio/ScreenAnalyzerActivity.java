@@ -17,6 +17,8 @@ import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONArray;
+
 public class ScreenAnalyzerActivity extends Activity {
     private static final int REQUEST_SCREEN_CAPTURE = 4102;
     private static final String PREFS_NAME = "overlay_studio_screen_capture";
@@ -61,9 +63,9 @@ public class ScreenAnalyzerActivity extends Activity {
 
         TextView description = new TextView(this);
         description.setText(
-                "The selected level has a bundled reference input pattern. The rhythm bar " +
-                "scrolls at a constant rate from the original 240 Hz timestamps. Screen OCR " +
-                "only synchronizes the start and restarts; it does not control scrolling."
+                "The rhythm bar uses actual spike and saw positions from the installed " +
+                "Geometry Dash level files. The player's HUD progress and measured movement " +
+                "speed move each hazard cue toward the marker. It does not replay a bot input file."
         );
         description.setTextSize(14);
         description.setTextColor(0xFF58677D);
@@ -112,8 +114,8 @@ public class ScreenAnalyzerActivity extends Activity {
 
         TextView levelInfo = new TextView(this);
         levelInfo.setText(
-                "No level files need to be imported. The original press and release timestamps " +
-                "from the selected level's bundled reference pattern drive the rhythm bar."
+                "Overlay Studio reads the 21 official Lite level maps from the installed game. " +
+                "Screen sharing is enabled only after the real obstacle coordinates are available."
         );
         levelInfo.setTextSize(12);
         levelInfo.setTextColor(0xFF58677D);
@@ -150,7 +152,8 @@ public class ScreenAnalyzerActivity extends Activity {
                 "3. Open Geometry Dash Lite manually after sharing starts.\n\n" +
                 "Android requires screen-sharing approval for each new capture session. " +
                 "Screen pixels are analysed locally and are not saved or uploaded. " +
-                "Jump timing still needs real-game calibration, especially around mode changes."
+                "Spike cues are calculated from the official map and a live speed estimate. " +
+                "The initial jump lead still needs real-game calibration, especially around mode changes."
         );
         privacy.setTextSize(13);
         privacy.setTextColor(0xFF58677D);
@@ -159,27 +162,59 @@ public class ScreenAnalyzerActivity extends Activity {
         layout.addView(privacy);
 
         setContentView(scroll);
-        loadBundledRhythmSchedules();
+        loadOfficialLevelMaps();
     }
 
-    private void loadBundledRhythmSchedules() {
-        // Bundled schedules are always available as a fallback. Exact game-map
-        // import is attempted separately so it can never block screen sharing.
-        int supportedLevelCount = Math.min(
-                OfficialLevelLibrary.getExpectedClassicLevelCount(this),
-                OfficialLevelLibrary.LITE_CLASSIC_LEVEL_COUNT);
-        if (supportedLevelCount < 1
-                || !GeometryDashInputPlan.areAllLitePlansAvailable(this)) {
-            levelPatternsReady = false;
-            levelPatternError = "The bundled Geometry Dash Lite rhythm schedules are missing or invalid.";
-            updateStatus(levelPatternError);
-            return;
-        }
+    private void loadOfficialLevelMaps() {
+        levelPatternsReady = false;
+        updateStatus("Reading the official Geometry Dash Lite obstacle maps...");
+        Thread importer = new Thread(() -> {
+            OfficialLevelLibrary.ImportResult importResult = null;
+            if (!hasCompleteOfficialLevelMaps()) {
+                importResult = OfficialLevelLibrary.importFromInstalledGame(this);
+            }
+            boolean ready = hasCompleteOfficialLevelMaps();
+            String status;
+            if (ready) {
+                status = "Actual obstacle coordinates loaded for all 21 official Lite levels. " +
+                        "The rhythm bar follows the selected map, player progress and speed.";
+            } else if (importResult != null) {
+                status = "Could not load the official level maps: " + importResult.message;
+            } else {
+                status = "The official Geometry Dash level maps are incomplete or unreadable.";
+            }
 
-        levelPatternsReady = true;
-        applyLevelSpinnerCount(supportedLevelCount);
-        updateStatus("Bundled timestamp patterns ready for all "
-                + supportedLevelCount + " classic Lite levels. The rhythm bar uses constant-speed playback.");
+            final boolean mapsReady = ready;
+            final String finalStatus = status;
+            runOnUiThread(() -> {
+                levelPatternsReady = mapsReady;
+                if (mapsReady) {
+                    applyLevelSpinnerCount(OfficialLevelLibrary.LITE_CLASSIC_LEVEL_COUNT);
+                } else {
+                    levelPatternError = finalStatus;
+                }
+                updateStatus(finalStatus);
+            });
+        }, "GeometryDashLevelMapImport");
+        importer.setDaemon(true);
+        importer.start();
+    }
+
+    private boolean hasCompleteOfficialLevelMaps() {
+        OfficialLevelLibrary.Summary summary = OfficialLevelLibrary.getSummary(this);
+        if (summary == null || summary.levelsImported < OfficialLevelLibrary.LITE_CLASSIC_LEVEL_COUNT
+                || summary.hazards <= 0) {
+            return false;
+        }
+        for (int levelId = 1; levelId <= OfficialLevelLibrary.LITE_CLASSIC_LEVEL_COUNT; levelId++) {
+            float[] bounds = OfficialLevelLibrary.getLevelXBounds(this, levelId);
+            JSONArray events = OfficialLevelLibrary.getLevelEventSequence(this, levelId);
+            if (bounds == null || bounds.length < 2 || bounds[1] <= bounds[0]
+                    || events == null || events.length() == 0) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private void applyLevelSpinnerCount(int count) {
@@ -371,8 +406,8 @@ public class ScreenAnalyzerActivity extends Activity {
         if (statusText != null && levelPatternsReady) {
             int count = Math.min(OfficialLevelLibrary.getExpectedClassicLevelCount(this),
                     OfficialLevelLibrary.LITE_CLASSIC_LEVEL_COUNT);
-            updateStatus("Bundled rhythm schedules ready for all " + count
-                    + " classic Lite levels. No level import is required.");
+            updateStatus("Actual obstacle maps are ready for all " + count
+                    + " classic Lite levels. Spike cues follow the live player position.");
         }
         if (preferences.getBoolean("active", false)) {
             startOverlayServiceIfAllowed();
