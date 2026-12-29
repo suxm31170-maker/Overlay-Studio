@@ -73,10 +73,6 @@ public final class GeometryDashProgressStabilizer {
             return currentPercent;
         }
 
-        boolean confirmsRestart = pendingResetPercent >= 0
-                && nowMs >= pendingResetAt
-                && nowMs - pendingResetAt <= RESET_CONFIRMATION_WINDOW_MS
-                && Math.abs(percent - pendingResetPercent) <= MAX_RESET_READING_DIFFERENCE;
         pendingResetPercent = percent;
         pendingResetAt = nowMs;
         return currentPercent;

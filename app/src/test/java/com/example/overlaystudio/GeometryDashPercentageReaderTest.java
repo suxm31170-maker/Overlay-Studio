@@ -57,9 +57,9 @@ public class GeometryDashPercentageReaderTest {
     @Test
     public void acceptsBareHudNumberOnItsOwnLineWhenPercentGlyphIsMissing() {
         assertEquals(42, GeometryDashPercentageReader.parseHudPercent(
-                "Geometry Dash\\n42\\nPause"));
+                "Geometry Dash\n42\nPause"));
         assertEquals(0, GeometryDashPercentageReader.parseHudPercent(
-                "0\\nPaused"));
+                "0\nPaused"));
     }
 
     @Test
