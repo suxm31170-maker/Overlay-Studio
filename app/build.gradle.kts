@@ -10,8 +10,8 @@ android {
         applicationId = "com.example.overlaystudio.preview2"
         minSdk = 26
         targetSdk = 35
-        versionCode = 31
-        versionName = "1.18.8-stereo-madness-timeline"
+        versionCode = 32
+        versionName = "1.18.9-all-level-speed-timelines"
     }
 
     compileOptions {

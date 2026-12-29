@@ -178,19 +178,21 @@ public final class GeometryDashRhythmBarView extends View {
     }
 
     /**
-     * Builds a timestamped manual cue lane directly from the selected official
-     * level map. No recorded button/TAS schedule is used.
-     *
-     * Spikes receive the configured jump lead; tap objects cue at alignment.
-     * This time-based mode is intended for levels with a known constant-speed
-     * route. It does not infer ship flight paths.
+     * Builds a timestamped manual cue lane from the selected official level map.
+     * Speed portals are integrated into the timeline, so the cue spacing changes
+     * when the player's horizontal speed changes.
      */
-    public void setTimedLevelPattern(JSONArray events, float minimumX,
-                                     float maximumX, long durationMs) {
-        setLevelPattern(events, minimumX, maximumX);
+    public void setTimedLevelPattern(JSONArray events,
+                                     GeometryDashLevelTimeline timeline) {
+        if (timeline == null) {
+            clearPattern();
+            return;
+        }
+
+        setLevelPattern(events, timeline.getLevelStartX(), timeline.getLevelEndX());
         timelineTapTimesMs.clear();
         timelineHoldIntervals.clear();
-        timelineDurationMs = Math.max(0L, durationMs);
+        timelineDurationMs = timeline.getDurationMs();
         timelineElapsedMs = 0L;
 
         if (!patternLoaded || timelineDurationMs <= 0L) {
@@ -201,8 +203,7 @@ public final class GeometryDashRhythmBarView extends View {
         }
 
         for (float tapX : planTapPositions) {
-            long cueTime = GeometryDashLevelTimeline.worldXToTimeMs(
-                    tapX, minimumX, maximumX, timelineDurationMs);
+            long cueTime = timeline.timeAtX(tapX);
             if (cueTime >= 0L && cueTime <= timelineDurationMs) {
                 timelineTapTimesMs.add(cueTime);
             }
@@ -211,18 +212,15 @@ public final class GeometryDashRhythmBarView extends View {
         long jumpLeadMs = Math.round(
                 GeometryDashTiming.INITIAL_JUMP_LEAD_SECONDS * 1000f);
         for (GeometryDashTiming.SpikePosition spike : spikePositions) {
-            long cueTime = GeometryDashLevelTimeline.cueTimeBeforeHazardMs(
-                    spike.x, minimumX, maximumX, timelineDurationMs, jumpLeadMs);
+            long cueTime = timeline.timeBeforeX(spike.x, jumpLeadMs);
             if (cueTime >= 0L && cueTime <= timelineDurationMs) {
                 timelineTapTimesMs.add(cueTime);
             }
         }
 
         for (HoldInterval hold : holdIntervals) {
-            long startMs = GeometryDashLevelTimeline.worldXToTimeMs(
-                    hold.startX, minimumX, maximumX, timelineDurationMs);
-            long endMs = GeometryDashLevelTimeline.worldXToTimeMs(
-                    hold.endX, minimumX, maximumX, timelineDurationMs);
+            long startMs = timeline.timeAtX(hold.startX);
+            long endMs = timeline.timeAtX(hold.endX);
             if (startMs >= 0L && endMs > startMs && endMs <= timelineDurationMs) {
                 timelineHoldIntervals.add(new HoldTimeInterval(startMs, endMs));
             }
@@ -234,6 +232,20 @@ public final class GeometryDashRhythmBarView extends View {
         timelineMode = true;
         patternLoaded = !timelineTapTimesMs.isEmpty()
                 || !timelineHoldIntervals.isEmpty();
+        invalidate();
+    }
+
+    private void clearPattern() {
+        spikePositions.clear();
+        planTapPositions.clear();
+        holdIntervals.clear();
+        timelineTapTimesMs.clear();
+        timelineHoldIntervals.clear();
+        patternLoaded = false;
+        timelineMode = false;
+        timelineDurationMs = 0L;
+        timelineElapsedMs = 0L;
+        playerProgressX = Float.NaN;
         invalidate();
     }
 

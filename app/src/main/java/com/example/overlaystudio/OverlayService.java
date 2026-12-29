@@ -38,6 +38,7 @@ import java.util.Locale;
 import java.util.Map;
 
 import org.json.JSONArray;
+import org.json.JSONObject;
 
 public class OverlayService extends Service {
     public static final String ACTION_SYNC_COMMANDS =
@@ -75,10 +76,9 @@ public class OverlayService extends Service {
     private static final long STEREO_MADNESS_DURATION_MS = 89_000L;
 
     private GeometryDashRhythmBarView geometryDashRhythmBarView;
-    private float rhythmTimelineStartX;
-    private float rhythmTimelineEndX;
-    private long rhythmTimelineDurationMs;
+    private GeometryDashLevelTimeline rhythmTimeline;
     private int rhythmTimelineLevelId = -1;
+    private float rhythmTimelineCalibrationScale = Float.NaN;
     private TextView geometryDashRhythmTitle;
     private TextView geometryDashRhythmStatus;
     private Button rhythmToggleButton;
@@ -669,20 +669,66 @@ public class OverlayService extends Service {
 
     private void setGeometryDashLevelPattern(
             JSONArray events, float[] levelBounds, int levelId) {
-        rhythmTimelineStartX = levelBounds[0];
-        rhythmTimelineEndX = levelBounds[1];
-        rhythmTimelineLevelId = levelId;
-        rhythmTimelineDurationMs = levelId == 1
-                ? STEREO_MADNESS_DURATION_MS : 0L;
-
-        if (levelId == 1) {
-            geometryDashRhythmBarView.setTimedLevelPattern(
-                    events, levelBounds[0], levelBounds[1],
-                    STEREO_MADNESS_DURATION_MS);
-        } else {
-            geometryDashRhythmBarView.setLevelPattern(
-                    events, levelBounds[0], levelBounds[1]);
+        if (levelBounds == null || levelBounds.length < 2
+                || !Float.isFinite(levelBounds[0]) || !Float.isFinite(levelBounds[1])
+                || levelBounds[1] <= levelBounds[0]) {
+            rhythmTimeline = null;
+            geometryDashRhythmBarView.setLevelPattern(null, 0f, 0f);
+            return;
         }
+
+        rhythmTimelineLevelId = levelId;
+        List<GeometryDashLevelTimeline.SpeedChange> speedChanges =
+                getGeometryDashSpeedChanges(events);
+        rhythmTimeline = new GeometryDashLevelTimeline(
+                levelBounds[0], levelBounds[1], speedChanges,
+                getGeometryDashTimelineCalibrationScale());
+        geometryDashRhythmBarView.setTimedLevelPattern(events, rhythmTimeline);
+    }
+
+    private List<GeometryDashLevelTimeline.SpeedChange> getGeometryDashSpeedChanges(
+            JSONArray events) {
+        List<GeometryDashLevelTimeline.SpeedChange> changes = new ArrayList<>();
+        if (events == null) return changes;
+
+        for (int i = 0; i < events.length(); i++) {
+            JSONObject event = events.optJSONObject(i);
+            if (event == null) continue;
+            String category = event.optString("category", "");
+            float speed = GeometryDashLevelTimeline.speedForCategory(category);
+            double x = event.optDouble("x", Double.NaN);
+            if (Float.isFinite(speed) && Double.isFinite(x)) {
+                changes.add(new GeometryDashLevelTimeline.SpeedChange((float) x, speed));
+            }
+        }
+        return changes;
+    }
+
+    /**
+     * Uses Stereo Madness's known 89-second normal run to calibrate the shared
+     * map coordinate scale once. Every other level then uses its own speed portals.
+     */
+    private float getGeometryDashTimelineCalibrationScale() {
+        if (Float.isFinite(rhythmTimelineCalibrationScale)
+                && rhythmTimelineCalibrationScale > 0f) {
+            return rhythmTimelineCalibrationScale;
+        }
+
+        float scale = 1f;
+        JSONArray referenceEvents = OfficialLevelLibrary.getLevelEventSequence(this, 1);
+        float[] referenceBounds = OfficialLevelLibrary.getLevelXBounds(this, 1);
+        if (referenceEvents != null && referenceBounds != null
+                && referenceBounds.length >= 2
+                && referenceBounds[1] > referenceBounds[0]) {
+            GeometryDashLevelTimeline reference = new GeometryDashLevelTimeline(
+                    referenceBounds[0], referenceBounds[1],
+                    getGeometryDashSpeedChanges(referenceEvents), 1f);
+            scale = GeometryDashLevelTimeline.calibrationScale(
+                    reference, STEREO_MADNESS_DURATION_MS);
+        }
+
+        rhythmTimelineCalibrationScale = scale;
+        return scale;
     }
 
     private void configureGeometryDashRhythmBar() {
@@ -823,10 +869,9 @@ public class OverlayService extends Service {
                 GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND);
 
         // A missing anchor means gameplay has not started yet or a retry has
-        // reset progress. Keep the timeline at zero instead of leaving old dots
-        // stranded at the previous attempt's position.
+        // reset progress. Return every level's timeline to zero.
         if (anchorAt <= 0L || !Float.isFinite(anchorX) || anchorX < 0f) {
-            if (rhythmTimelineLevelId == 1) {
+            if (rhythmTimeline != null) {
                 geometryDashRhythmBarView.setTimelineElapsedMs(0L);
             }
             return;
@@ -834,10 +879,8 @@ public class OverlayService extends Service {
 
         float progressX = GeometryDashTiming.advanceProgress(
                 anchorX, speed, Math.max(0L, now - anchorAt));
-        if (rhythmTimelineLevelId == 1 && rhythmTimelineDurationMs > 0L) {
-            long elapsedMs = GeometryDashLevelTimeline.worldXToTimeMs(
-                    progressX, rhythmTimelineStartX, rhythmTimelineEndX,
-                    rhythmTimelineDurationMs);
+        if (rhythmTimeline != null) {
+            long elapsedMs = rhythmTimeline.timeAtX(progressX);
             if (elapsedMs >= 0L) {
                 geometryDashRhythmBarView.setTimelineElapsedMs(elapsedMs);
             }
