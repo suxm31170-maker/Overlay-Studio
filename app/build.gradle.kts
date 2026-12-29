@@ -10,8 +10,8 @@ android {
         applicationId = "com.example.overlaystudio.preview2"
         minSdk = 26
         targetSdk = 35
-        versionCode = 27
-        versionName = "1.18.4-rhythm-stability"
+        versionCode = 28
+        versionName = "1.18.5-scroll-start-cue-fix"
     }
 
     compileOptions {
