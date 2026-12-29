@@ -39,6 +39,16 @@ public class GeometryDashProgressStabilizerTest {
     }
 
     @Test
+    public void confirmsADeathAndRetryDuringTheFirstFewPercent() {
+        GeometryDashProgressStabilizer tracker = new GeometryDashProgressStabilizer();
+        tracker.observe(4, 1000L, STALE_AFTER_MS);
+
+        assertEquals(4, tracker.observe(0, 1300L, STALE_AFTER_MS));
+        assertEquals(1, tracker.observe(1, 1600L, STALE_AFTER_MS));
+        assertEquals(1600L, tracker.getLastAcceptedAt());
+    }
+
+    @Test
     public void staleEstimateDoesNotAcceptAnImpossibleForwardTeleport() {
         GeometryDashProgressStabilizer tracker = new GeometryDashProgressStabilizer();
         tracker.observe(10, 1000L, STALE_AFTER_MS);
