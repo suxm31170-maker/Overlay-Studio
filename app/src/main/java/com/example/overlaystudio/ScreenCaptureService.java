@@ -99,6 +99,7 @@ public class ScreenCaptureService extends Service {
     private long positionAnchorAt;
     private float estimatedLevelSpeed =
             GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND;
+    private int consecutiveReliableScrollFrames;
     private boolean resourcesReleased = true;
 
     @Override
@@ -307,6 +308,13 @@ public class ScreenCaptureService extends Service {
                 latestScrollSummary = scroll.reliable
                         ? String.format(Locale.getDefault(), "screen scroll %+d px", scrollTracker.getAccumulatedShiftPixels())
                         : "screen scroll: calibrating";
+                // Start from sustained camera movement instead of waiting for
+                // ML Kit OCR to finish its first percentage recognition.
+                consecutiveReliableScrollFrames = scroll.reliable
+                        ? consecutiveReliableScrollFrames + 1 : 0;
+                if (consecutiveReliableScrollFrames >= 2 && positionAnchorAt <= 0L) {
+                    startRhythmPosition(now, 0);
+                }
                 updateProgressEstimate(now);
                 maybeReadDisplayedPercentage(image, now);
             }
@@ -463,7 +471,13 @@ public class ScreenCaptureService extends Service {
                 if (stablePercent >= 0) {
                     long acceptedAt = progressStabilizer.getLastAcceptedAt();
                     if (previousStablePercent < 0) {
-                        startRhythmPosition(acceptedAt, stablePercent);
+                        if (positionAnchorAt <= 0L) {
+                            startRhythmPosition(acceptedAt, stablePercent);
+                        } else {
+                            // Visual motion already started the lane. Treat the
+                            // first OCR result as a correction, not a late restart.
+                            updateRhythmPosition(acceptedAt, stablePercent);
+                        }
                     } else if (stablePercent < previousStablePercent) {
                         long restartAt = pendingTimelineRestartAt > 0L
                                 ? pendingTimelineRestartAt : acceptedAt;
@@ -563,6 +577,8 @@ public class ScreenCaptureService extends Service {
     }
 
     private void resetRhythmPositionTracking() {
+        consecutiveReliableScrollFrames = 0;
+        scrollTracker.reset();
         cachedPositionLevelId = -1;
         cachedPositionBounds = null;
         previousPositionSampleX = Float.NaN;
