@@ -794,18 +794,18 @@ public class OverlayService extends Service {
         // The map supplies each hazard's true X coordinate. HUD progress anchors
         // the player, and the measured level speed advances that anchor smoothly.
         long now = SystemClock.elapsedRealtime();
-        long sampleAt = preferences.getLong("geometry_dash_progress_updated_at", 0L);
         long anchorAt = preferences.getLong("geometry_dash_progress_anchor_at", 0L);
         float anchorX = preferences.getFloat("geometry_dash_progress_anchor_x", -1f);
         float speed = preferences.getFloat(
                 "geometry_dash_speed_units_per_second",
                 GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND);
-        if (sampleAt <= 0L || now < sampleAt
-                || now - sampleAt > 1800L || anchorAt <= 0L
-                || !Float.isFinite(anchorX) || anchorX < 0f) {
-            geometryDashRhythmBarView.clearPlayerProgress();
-            return;
-        }
+
+        // Do not erase the lane just because one or two OCR reads were missed.
+        // Keep the last known position and smoothly extrapolate for up to 3 seconds;
+        // GeometryDashTiming.advanceProgress() freezes it after that safety window.
+        // setLevelPattern() already positions the lane at level start before the
+        // first percentage is recognized, so no anchor is not a reason to blank it.
+        if (anchorAt <= 0L || !Float.isFinite(anchorX) || anchorX < 0f) return;
 
         float progressX = GeometryDashTiming.advanceProgress(
                 anchorX, speed, Math.max(0L, now - anchorAt));
