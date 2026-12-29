@@ -28,9 +28,12 @@ public class ScreenAnalyzerActivity extends Activity {
     private String selectedProfile = ScreenCaptureService.PROFILE_GEOMETRY_DASH;
     private TextView statusText;
     private Spinner levelSpinner;
+    private Button mapActionButton;
     private boolean launchGameAfterCapture;
     private boolean levelPatternsReady;
-    private String levelPatternError = "Bundled rhythm schedules are unavailable.";
+    private boolean loadingLevelMaps;
+    private String levelPatternError =
+            "Official level maps have not finished loading yet.";
 
     private int dp(float value) {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
@@ -121,13 +124,20 @@ public class ScreenAnalyzerActivity extends Activity {
         levelInfo.setTextColor(0xFF58677D);
         layout.addView(levelInfo);
 
-        Button startButton = new Button(this);
-        startButton.setText("Start screen sharing");
+        mapActionButton = new Button(this);
+        mapActionButton.setText("Loading official level maps...");
+        mapActionButton.setEnabled(false);
         LinearLayout.LayoutParams startParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(54));
         startParams.topMargin = dp(20);
-        layout.addView(startButton, startParams);
-        startButton.setOnClickListener(v -> startScreenSharing());
+        layout.addView(mapActionButton, startParams);
+        mapActionButton.setOnClickListener(v -> {
+            if (levelPatternsReady) {
+                startScreenSharing();
+            } else {
+                loadOfficialLevelMaps();
+            }
+        });
 
         Button stopButton = new Button(this);
         stopButton.setText("Stop screen analysis");
@@ -166,32 +176,58 @@ public class ScreenAnalyzerActivity extends Activity {
     }
 
     private void loadOfficialLevelMaps() {
+        if (loadingLevelMaps) return;
+
+        loadingLevelMaps = true;
         levelPatternsReady = false;
+        levelPatternError = "Official level maps are still loading. Wait for the import to finish.";
+        if (mapActionButton != null) {
+            mapActionButton.setEnabled(false);
+            mapActionButton.setText("Loading official level maps...");
+        }
         updateStatus("Reading the official Geometry Dash Lite obstacle maps...");
+
         Thread importer = new Thread(() -> {
-            OfficialLevelLibrary.ImportResult importResult = null;
-            if (!hasCompleteOfficialLevelMaps()) {
-                importResult = OfficialLevelLibrary.importFromInstalledGame(this);
-            }
-            boolean ready = hasCompleteOfficialLevelMaps();
+            boolean ready = false;
             String status;
-            if (ready) {
-                status = "Actual obstacle coordinates loaded for all 21 official Lite levels. " +
-                        "The rhythm bar follows the selected map, player progress and speed.";
-            } else if (importResult != null) {
-                status = "Could not load the official level maps: " + importResult.message;
-            } else {
-                status = "The official Geometry Dash level maps are incomplete or unreadable.";
+            try {
+                OfficialLevelLibrary.ImportResult importResult = null;
+                if (!hasCompleteOfficialLevelMaps()) {
+                    importResult = OfficialLevelLibrary.importFromInstalledGame(this);
+                }
+                ready = hasCompleteOfficialLevelMaps();
+
+                if (ready) {
+                    status = "Actual obstacle coordinates loaded for all 21 official Lite levels. " +
+                            "The rhythm bar follows the selected map, player progress and speed.";
+                } else if (importResult != null) {
+                    status = "Could not load the official level maps: " + importResult.message;
+                } else {
+                    status = "The official Geometry Dash level maps are incomplete or unreadable.";
+                }
+            } catch (Exception error) {
+                String detail = error.getMessage();
+                if (detail == null || detail.trim().isEmpty()) {
+                    detail = error.getClass().getSimpleName();
+                }
+                status = "Could not read the official Geometry Dash level maps: " + detail;
             }
 
             final boolean mapsReady = ready;
             final String finalStatus = status;
             runOnUiThread(() -> {
+                loadingLevelMaps = false;
                 levelPatternsReady = mapsReady;
                 if (mapsReady) {
                     applyLevelSpinnerCount(OfficialLevelLibrary.LITE_CLASSIC_LEVEL_COUNT);
+                    levelPatternError = "";
                 } else {
                     levelPatternError = finalStatus;
+                }
+                if (mapActionButton != null) {
+                    mapActionButton.setEnabled(true);
+                    mapActionButton.setText(mapsReady
+                            ? "Start screen sharing" : "Retry official map import");
                 }
                 updateStatus(finalStatus);
             });
@@ -236,8 +272,11 @@ public class ScreenAnalyzerActivity extends Activity {
 
     private void startScreenSharing() {
         if (!levelPatternsReady) {
-            updateStatus("Cannot start: " + levelPatternError);
-            Toast.makeText(this, levelPatternError, Toast.LENGTH_LONG).show();
+            String message = loadingLevelMaps
+                    ? "Official level maps are still loading. Please wait."
+                    : "Official level maps are not ready. Tap Retry official map import.";
+            updateStatus(message);
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show();
             return;
         }
         selectedProfile = ScreenCaptureService.PROFILE_GEOMETRY_DASH;
