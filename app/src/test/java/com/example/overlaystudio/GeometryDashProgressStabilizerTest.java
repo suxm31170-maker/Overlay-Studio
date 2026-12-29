@@ -34,7 +34,7 @@ public class GeometryDashProgressStabilizerTest {
         tracker.observe(82, 1000L, STALE_AFTER_MS);
 
         assertEquals(82, tracker.observe(2, 1350L, STALE_AFTER_MS));
-        assertEquals(4, tracker.observe(4, 1700L, STALE_AFTER_MS));
+        assertEquals(1, tracker.observe(1, 1700L, STALE_AFTER_MS));
         assertEquals(1700L, tracker.getLastAcceptedAt());
     }
 
