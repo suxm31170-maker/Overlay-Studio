@@ -58,8 +58,14 @@ public class GeometryDashInputPlanTest {
 
     @Test
     public void parsesExactPlanRuntimeFromLastPhysicsTick() {
-        String plan = "LEVEL 1\\ninput=10,1\\ninput=12,0\\ninput=30,1\\ninput=32,0\\n"
-                + "LEVEL 2\\ninput=100,1\\ninput=200,0\\n";
+        String plan = "LEVEL 1\\n"
+                + "input=10,1\\n"
+                + "input=12,0\\n"
+                + "input=30,1\\n"
+                + "input=32,0\\n"
+                + "LEVEL 2\\n"
+                + "input=100,1\\n"
+                + "input=200,0\\n";
         assertEquals(133L, GeometryDashInputPlan.parsePlanDurationMs(plan, 1));
         assertEquals(833L, GeometryDashInputPlan.parsePlanDurationMs(plan, 2));
     }
