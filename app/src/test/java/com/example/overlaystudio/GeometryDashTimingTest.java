@@ -40,14 +40,6 @@ public class GeometryDashTimingTest {
     }
 
     @Test
-    public void positionCorrectionIsLimitedToAvoidVisibleJumps() {
-        assertEquals(110f, GeometryDashTiming.smoothPositionAnchor(100f, 200f),
-                0.001f);
-        assertEquals(90f, GeometryDashTiming.smoothPositionAnchor(100f, 0f),
-                0.001f);
-    }
-
-    @Test
     public void normalizedProgressUsesTheCorrectSlowDefaultSpeed() {
         assertEquals(10f, GeometryDashProgressMotion.DEFAULT_NORMALIZED_UNITS_PER_SECOND,
                 0.001f);
@@ -79,6 +71,23 @@ public class GeometryDashTimingTest {
         java.util.List<Float> grouped = GeometryDashTiming.collapseSpikeClusters(
                 java.util.Arrays.asList(500f, Float.NaN, 100f, 130f, 1000f));
         assertEquals(java.util.Arrays.asList(100f, 500f, 1000f), grouped);
+    }
+
+    @Test
+    public void nearbySpikesOnDifferentRowsDoNotCollapseTogether() {
+        java.util.List<GeometryDashTiming.SpikePosition> grouped =
+                GeometryDashTiming.collapseSpikeClustersByLane(java.util.Arrays.asList(
+                        new GeometryDashTiming.SpikePosition(100f, 0f),
+                        new GeometryDashTiming.SpikePosition(100f, 40f),
+                        new GeometryDashTiming.SpikePosition(130f, 0f),
+                        new GeometryDashTiming.SpikePosition(130f, 40f),
+                        new GeometryDashTiming.SpikePosition(500f, 0f)));
+        assertEquals(3, grouped.size());
+        assertEquals(100f, grouped.get(0).x, 0.001f);
+        assertEquals(0f, grouped.get(0).y, 0.001f);
+        assertEquals(100f, grouped.get(1).x, 0.001f);
+        assertEquals(40f, grouped.get(1).y, 0.001f);
+        assertEquals(500f, grouped.get(2).x, 0.001f);
     }
 
     @Test

@@ -20,7 +20,7 @@ public final class GeometryDashPercentageReader {
         if (explicit >= 0 || recognizedText == null || recognizedText.isEmpty()) {
             return explicit;
         }
-        String[] lines = recognizedText.split("\\\\R");
+        String[] lines = recognizedText.split("\\R");
         for (String line : lines) {
             String candidate = line.trim();
             if (!candidate.matches("[0-9]{1,3}")) continue;

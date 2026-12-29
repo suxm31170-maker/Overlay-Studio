@@ -71,20 +71,6 @@ public final class GeometryDashTiming {
     }
 
     /**
-     * Applies only a small phase correction when a coarse integer-percent OCR
-     * sample arrives. Large corrections are spread over time instead of making
-     * all the upcoming dots jump across the lane at once.
-     */
-    public static float smoothPositionAnchor(float predictedX, float measuredX) {
-        if (!Float.isFinite(predictedX) || !Float.isFinite(measuredX)) {
-            return Float.NaN;
-        }
-        float correction = (measuredX - predictedX) * 0.20f;
-        correction = clamp(correction, -10f, 10f);
-        return predictedX + correction;
-    }
-
-    /**
      * Collapses adjacent spike objects into one jump cue. A triple spike is one
      * jump, not three independent taps. Grid spacing is 30 units; 35 joins
      * adjacent pieces without merging hazards separated by a full tile.
@@ -107,6 +93,92 @@ public final class GeometryDashTiming {
             previous = value;
         }
         if (Float.isFinite(clusterStart)) result.add(clusterStart);
+        return result;
+    }
+
+    /** One imported spike object's position, including its vertical lane. */
+    public static final class SpikePosition {
+        public final float x;
+        public final float y;
+
+        public SpikePosition(float x, float y) {
+            this.x = x;
+            this.y = y;
+        }
+    }
+
+    private static final class SpikeCluster {
+        final float firstX;
+        float lastX;
+        float yTotal;
+        int count;
+
+        SpikeCluster(SpikePosition first) {
+            firstX = first.x;
+            lastX = first.x;
+            yTotal = first.y;
+            count = 1;
+        }
+
+        float averageY() {
+            return yTotal / count;
+        }
+
+        void add(SpikePosition position) {
+            lastX = position.x;
+            yTotal += position.y;
+            count++;
+        }
+    }
+
+    /**
+     * Combines adjacent spike tiles only when they occupy the same vertical
+     * lane. Nearby spikes on separate platform heights remain separate cues.
+     */
+    public static List<SpikePosition> collapseSpikeClustersByLane(
+            List<SpikePosition> positions) {
+        List<SpikePosition> sorted = new ArrayList<>();
+        if (positions == null || positions.isEmpty()) return sorted;
+        for (SpikePosition position : positions) {
+            if (position != null && Float.isFinite(position.x)
+                    && Float.isFinite(position.y)) {
+                sorted.add(position);
+            }
+        }
+        Collections.sort(sorted, (left, right) -> {
+            int xOrder = Float.compare(left.x, right.x);
+            return xOrder != 0 ? xOrder : Float.compare(left.y, right.y);
+        });
+
+        List<SpikeCluster> clusters = new ArrayList<>();
+        for (SpikePosition position : sorted) {
+            SpikeCluster best = null;
+            float bestVerticalDifference = Float.POSITIVE_INFINITY;
+            for (SpikeCluster cluster : clusters) {
+                float horizontalGap = position.x - cluster.lastX;
+                float verticalDifference = Math.abs(position.y - cluster.averageY());
+                if (horizontalGap >= 0f && horizontalGap <= 35f
+                        && verticalDifference <= 15f
+                        && verticalDifference < bestVerticalDifference) {
+                    best = cluster;
+                    bestVerticalDifference = verticalDifference;
+                }
+            }
+            if (best == null) {
+                clusters.add(new SpikeCluster(position));
+            } else {
+                best.add(position);
+            }
+        }
+
+        List<SpikePosition> result = new ArrayList<>();
+        for (SpikeCluster cluster : clusters) {
+            result.add(new SpikePosition(cluster.firstX, cluster.averageY()));
+        }
+        Collections.sort(result, (left, right) -> {
+            int xOrder = Float.compare(left.x, right.x);
+            return xOrder != 0 ? xOrder : Float.compare(left.y, right.y);
+        });
         return result;
     }
 

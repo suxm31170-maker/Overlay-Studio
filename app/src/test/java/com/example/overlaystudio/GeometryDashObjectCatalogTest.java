@@ -28,6 +28,23 @@ public class GeometryDashObjectCatalogTest {
     }
 
     @Test
+    public void classifiesNewerKnownSpikeAndOrbVariants() {
+        assertEquals("SPIKE", GeometryDashObjectCatalog.classify(397).category);
+        assertEquals("SPIKE", GeometryDashObjectCatalog.classify(421).category);
+        assertEquals("SPIKE", GeometryDashObjectCatalog.classify(459).category);
+        assertEquals("TAP_WHEN_ALIGNED",
+                GeometryDashObjectCatalog.classify(1022).guideAction);
+        assertEquals("TAP_WHEN_ALIGNED",
+                GeometryDashObjectCatalog.classify(1330).guideAction);
+        assertEquals("TAP_WHEN_ALIGNED",
+                GeometryDashObjectCatalog.classify(1704).guideAction);
+        assertEquals("TAP_WHEN_ALIGNED",
+                GeometryDashObjectCatalog.classify(1751).guideAction);
+        assertEquals("NONE", GeometryDashObjectCatalog.classify(1594).guideAction);
+        assertFalse(GeometryDashObjectCatalog.classify(1594).guideRelevant);
+    }
+
+    @Test
     public void doesNotTreatPitMarkerOrDecorationAsSpike() {
         assertEquals("PIT_MARKER", GeometryDashObjectCatalog.classify(9).category);
         assertFalse(GeometryDashObjectCatalog.classify(9).guideRelevant);

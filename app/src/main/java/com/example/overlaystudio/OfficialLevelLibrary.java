@@ -74,6 +74,8 @@ public final class OfficialLevelLibrary {
     public static final int FULL_CLASSIC_LEVEL_COUNT = 22;
     public static final int LITE_CLASSIC_LEVEL_COUNT = 21;
     private static final String CACHE_NAME = "official_level_data.json.gz";
+    // Bump whenever object classification or cue extraction changes.
+    private static final int CACHE_FORMAT_VERSION = 4;
     // The official 13-character prefix restored before URL-safe Base64/GZIP decoding.
     private static final String OFFICIAL_PREFIX = "H4sIAAAAAAAAC";
     private static final int MAX_PLIST_BYTES = 80 * 1024 * 1024;
@@ -803,7 +805,7 @@ public final class OfficialLevelLibrary {
         }
 
         JSONObject cache = new JSONObject();
-        cache.put("formatVersion", 3);
+        cache.put("formatVersion", CACHE_FORMAT_VERSION);
         cache.put("editionLevelCount", expectedLevelCount);
         cache.put("classicLevelCount", levels.length());
         cache.put("totalObjects", totalObjects);
@@ -1026,6 +1028,10 @@ public final class OfficialLevelLibrary {
         }
     }
 
+    static boolean isSupportedCacheFormat(int formatVersion) {
+        return formatVersion == CACHE_FORMAT_VERSION;
+    }
+
     /**
      * Validates the entire compressed cache with one file read. The old activity
      * called getLevelXBounds() and getLevelEventSequence() for every level; each
@@ -1040,7 +1046,8 @@ public final class OfficialLevelLibrary {
         try (GZIPInputStream gzip = new GZIPInputStream(new FileInputStream(cacheFile))) {
             byte[] bytes = readBounded(gzip, MAX_DECOMPRESSED_LEVEL_BYTES);
             JSONObject cache = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
-            if (cache.optInt("classicLevelCount", 0) < required
+            if (!isSupportedCacheFormat(cache.optInt("formatVersion", 0))
+                    || cache.optInt("classicLevelCount", 0) < required
                     || cache.optInt("hazards", 0) <= 0) {
                 return false;
             }

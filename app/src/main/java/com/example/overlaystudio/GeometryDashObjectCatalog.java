@@ -31,9 +31,13 @@ public final class GeometryDashObjectCatalog {
         Map<Integer, Classification> objects = new HashMap<>();
 
         add(objects, "SPIKE", "Spike", "PLAN_JUMP", true,
-                8, 39, 103, 177, 178, 179, 392);
-        add(objects, "SAW", "Saw hazard", "PLAN_AVOIDANCE", true,
-                88, 89, 98, 183, 184, 185, 186, 187, 1705, 1706, 1707);
+                8, 39, 103, 177, 178, 179, 363, 364, 365, 366, 367, 368,
+                392, 397, 398, 399, 421, 422, 458, 459,
+                1701, 1703, 1708, 1709, 1710, 1716, 1717, 1718,
+                1725, 1726, 1727);
+        add(objects, "SAW", "Saw/round hazard", "PLAN_AVOIDANCE", true,
+                88, 89, 98, 183, 184, 185, 186, 187, 446, 447,
+                1702, 1705, 1706, 1707, 1728, 1729);
 
         add(objects, "YELLOW_PAD", "Yellow jump pad", "AUTO_LAUNCH", true, 35);
         add(objects, "PINK_PAD", "Pink jump pad", "AUTO_LAUNCH", true, 140);
@@ -44,7 +48,14 @@ public final class GeometryDashObjectCatalog {
         add(objects, "PINK_ORB", "Pink jump orb", "TAP_WHEN_ALIGNED", true, 141);
         add(objects, "RED_ORB", "Red jump orb", "TAP_WHEN_ALIGNED", true, 1333);
         add(objects, "GRAVITY_ORB", "Gravity orb", "TAP_WHEN_ALIGNED", true, 84);
-        add(objects, "CUSTOM_ORB", "Custom jump orb", "TAP_WHEN_ALIGNED", true, 1594);
+        add(objects, "GREEN_ORB", "Green jump orb", "TAP_WHEN_ALIGNED", true, 1022);
+        add(objects, "BLACK_ORB", "Black jump orb", "TAP_WHEN_ALIGNED", true, 1330);
+        add(objects, "DASH_ORB", "Green dash orb", "TAP_WHEN_ALIGNED", true, 1704);
+        add(objects, "REVERSE_DASH_ORB", "Pink gravity dash orb",
+                "TAP_WHEN_ALIGNED", true, 1751);
+        // Trigger orbs are not direct player-tap inputs.
+        add(objects, "TRIGGER_OBJECT", "Trigger object (not a player tap)",
+                "NONE", false, 1594);
 
         add(objects, "GRAVITY_NORMAL", "Normal gravity portal", "GRAVITY_DOWN", true, 10);
         add(objects, "GRAVITY_FLIP", "Reverse gravity portal", "GRAVITY_UP", true, 11);

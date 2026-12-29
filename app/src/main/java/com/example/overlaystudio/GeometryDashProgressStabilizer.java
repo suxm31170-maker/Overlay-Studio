@@ -12,7 +12,7 @@ public final class GeometryDashProgressStabilizer {
     // A real Geometry Dash death/retry returns the HUD close to 0%.
     // Detect it even when the player dies in the opening few seconds.
     private static final int RESET_CONFIRMATION_CEILING = 2;
-    private static final int MIN_PROGRESS_BEFORE_RESET = 3;
+    private static final int MIN_PROGRESS_BEFORE_RESET = 1;
     private static final int MAX_RESET_READING_DIFFERENCE = 2;
     private static final long RESET_CONFIRMATION_WINDOW_MS = 1800L;
 
@@ -20,17 +20,38 @@ public final class GeometryDashProgressStabilizer {
     private int pendingResetPercent = -1;
     private long pendingResetAt;
     private long lastAcceptedAt;
+    private boolean lastObservationWasReset;
 
     /**
      * Returns the stable percentage after considering this OCR reading.
      * Invalid readings leave the current estimate unchanged.
      */
     public synchronized int observe(int percent, long nowMs, long staleAfterMs) {
+        lastObservationWasReset = false;
         if (percent < 0 || percent > 100 || nowMs < 0) return currentPercent;
 
         if (currentPercent < 0) {
             accept(percent, nowMs);
             return currentPercent;
+        }
+
+        // A retry can show 0%, then 1%. Check the pending low reading before
+        // ordinary forward progress so that 1% is not mistaken for the old run.
+        if (pendingResetPercent >= 0) {
+            boolean confirmsRestart = nowMs >= pendingResetAt
+                    && nowMs - pendingResetAt <= RESET_CONFIRMATION_WINDOW_MS
+                    && percent <= RESET_CONFIRMATION_CEILING
+                    && Math.abs(percent - pendingResetPercent) <= MAX_RESET_READING_DIFFERENCE;
+            if (confirmsRestart) {
+                accept(percent, nowMs);
+                lastObservationWasReset = true;
+                return currentPercent;
+            }
+            if (nowMs < pendingResetAt
+                    || nowMs - pendingResetAt > RESET_CONFIRMATION_WINDOW_MS
+                    || percent > RESET_CONFIRMATION_CEILING) {
+                clearPendingReset();
+            }
         }
 
         if (percent >= currentPercent) {
@@ -56,13 +77,13 @@ public final class GeometryDashProgressStabilizer {
                 && nowMs >= pendingResetAt
                 && nowMs - pendingResetAt <= RESET_CONFIRMATION_WINDOW_MS
                 && Math.abs(percent - pendingResetPercent) <= MAX_RESET_READING_DIFFERENCE;
-        if (confirmsRestart) {
-            accept(percent, nowMs);
-        } else {
-            pendingResetPercent = percent;
-            pendingResetAt = nowMs;
-        }
+        pendingResetPercent = percent;
+        pendingResetAt = nowMs;
         return currentPercent;
+    }
+
+    public synchronized boolean wasLastObservationReset() {
+        return lastObservationWasReset;
     }
 
     public synchronized long getLastAcceptedAt() {
@@ -72,6 +93,7 @@ public final class GeometryDashProgressStabilizer {
     public synchronized void reset() {
         currentPercent = -1;
         lastAcceptedAt = 0L;
+        lastObservationWasReset = false;
         clearPendingReset();
     }
 

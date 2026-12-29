@@ -453,8 +453,8 @@ public class ScreenCaptureService extends Service {
                 int previousStablePercent = latestNumericProgressPercent < 0f
                         ? -1 : Math.round(latestNumericProgressPercent);
 
-                if (previousStablePercent >= 3 && percent <= 2
-                        && percent < previousStablePercent - 1) {
+                if (previousStablePercent >= 1 && percent <= 2
+                        && percent < previousStablePercent) {
                     if (pendingTimelineRestartAt == 0L
                             || frameCapturedAt - pendingTimelineRestartAt > 1800L) {
                         pendingTimelineRestartAt = frameCapturedAt;
@@ -470,15 +470,12 @@ public class ScreenCaptureService extends Service {
                         percent, frameCapturedAt, PERCENTAGE_OCR_STALE_MS);
                 if (stablePercent >= 0) {
                     long acceptedAt = progressStabilizer.getLastAcceptedAt();
+                    boolean confirmedRestart = progressStabilizer.wasLastObservationReset();
                     if (previousStablePercent < 0) {
-                        if (positionAnchorAt <= 0L) {
-                            startRhythmPosition(acceptedAt, stablePercent);
-                        } else {
-                            // Visual motion already started the lane. Treat the
-                            // first OCR result as a correction, not a late restart.
-                            updateRhythmPosition(acceptedAt, stablePercent);
-                        }
-                    } else if (stablePercent < previousStablePercent) {
+                        // The first OCR result is an absolute measurement. Align
+                        // directly even if visual startup began early or OCR was late.
+                        startRhythmPosition(acceptedAt, stablePercent);
+                    } else if (confirmedRestart || stablePercent < previousStablePercent) {
                         long restartAt = pendingTimelineRestartAt > 0L
                                 ? pendingTimelineRestartAt : acceptedAt;
                         int restartPercent = pendingTimelineRestartPercent >= 0
@@ -545,11 +542,9 @@ public class ScreenCaptureService extends Service {
             float nextSpeed = GeometryDashTiming.estimateSpeed(
                     previousPositionSampleX, measuredX, sampleIntervalMs,
                     estimatedLevelSpeed);
-            float predictedX = GeometryDashTiming.advanceProgress(
-                    positionAnchorX, estimatedLevelSpeed,
-                    Math.max(0L, frameTimeMs - positionAnchorAt));
-            positionAnchorX = GeometryDashTiming.smoothPositionAnchor(
-                    predictedX, measuredX);
+            // Every accepted HUD reading is an absolute position. Use it as the
+            // new anchor instead of preserving a stale estimate with a tiny clamp.
+            positionAnchorX = measuredX;
             positionAnchorAt = frameTimeMs;
             estimatedLevelSpeed = nextSpeed;
         } else {

@@ -18,6 +18,12 @@ import static org.junit.Assert.assertTrue;
 
 public class OfficialLevelLibraryTest {
     @Test
+    public void objectCatalogueChangesInvalidateOlderMapCaches() {
+        assertTrue(OfficialLevelLibrary.isSupportedCacheFormat(4));
+        org.junit.Assert.assertFalse(OfficialLevelLibrary.isSupportedCacheFormat(3));
+    }
+
+    @Test
     public void liteEditionUsesTwentyOneClassicLevelsAndStopsAtFingerdash() {
         assertEquals(21, OfficialLevelLibrary.getExpectedClassicLevelCountForPackage(
                 "com.robtopx.geometryjumplite"));

@@ -45,6 +45,19 @@ public class GeometryDashProgressStabilizerTest {
 
         assertEquals(4, tracker.observe(0, 1300L, STALE_AFTER_MS));
         assertEquals(1, tracker.observe(1, 1600L, STALE_AFTER_MS));
+        assertTrue(tracker.wasLastObservationReset());
+        assertEquals(1600L, tracker.getLastAcceptedAt());
+    }
+
+    @Test
+    public void confirmsRetryWhenProgressWasOnlyOnePercentAndReturnsToOne() {
+        GeometryDashProgressStabilizer tracker = new GeometryDashProgressStabilizer();
+        tracker.observe(1, 1000L, STALE_AFTER_MS);
+
+        assertEquals(1, tracker.observe(0, 1300L, STALE_AFTER_MS));
+        assertTrue(!tracker.wasLastObservationReset());
+        assertEquals(1, tracker.observe(1, 1600L, STALE_AFTER_MS));
+        assertTrue(tracker.wasLastObservationReset());
         assertEquals(1600L, tracker.getLastAcceptedAt());
     }
 

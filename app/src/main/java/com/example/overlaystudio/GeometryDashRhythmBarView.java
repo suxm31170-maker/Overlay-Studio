@@ -32,7 +32,7 @@ public final class GeometryDashRhythmBarView extends View {
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
-    private final List<Float> spikePositions = new ArrayList<>();
+    private final List<GeometryDashTiming.SpikePosition> spikePositions = new ArrayList<>();
     private final List<Float> planTapPositions = new ArrayList<>();
     private final List<HoldInterval> holdIntervals = new ArrayList<>();
     private final List<Long> timelineTapTimesMs = new ArrayList<>();
@@ -147,14 +147,22 @@ public final class GeometryDashRhythmBarView extends View {
                 planTapPositions.add((float) x);
             } else if ("SPIKE".equals(category)
                     || "PLAN_JUMP".equalsIgnoreCase(action)) {
-                spikePositions.add((float) x);
+                double y = event.optDouble("y", 0.0d);
+                if (Double.isFinite(y)) {
+                    spikePositions.add(new GeometryDashTiming.SpikePosition(
+                            (float) x, (float) y));
+                }
             }
         }
 
-        List<Float> groupedSpikes = GeometryDashTiming.collapseSpikeClusters(spikePositions);
+        List<GeometryDashTiming.SpikePosition> groupedSpikes =
+                GeometryDashTiming.collapseSpikeClustersByLane(spikePositions);
         spikePositions.clear();
         spikePositions.addAll(groupedSpikes);
-        Collections.sort(spikePositions, Comparator.naturalOrder());
+        spikePositions.sort((left, right) -> {
+            int xOrder = Float.compare(left.x, right.x);
+            return xOrder != 0 ? xOrder : Float.compare(left.y, right.y);
+        });
         Collections.sort(planTapPositions, Comparator.naturalOrder());
         levelStartX = minimumX;
         levelEndX = maximumX;
@@ -255,7 +263,7 @@ public final class GeometryDashRhythmBarView extends View {
         float left = dp(12);
         float right = width - dp(12);
         float centerY = height * 0.5f;
-        float hitX = left + (right - left) * HIT_LINE_RATIO;
+        float hitX = width * HIT_LINE_RATIO;
 
         paint.setColor(TRACK);
         paint.setStrokeWidth(dp(2));
@@ -313,9 +321,9 @@ public final class GeometryDashRhythmBarView extends View {
             canvas.drawRoundRect(rect, dp(3.5f), dp(3.5f), paint);
         }
 
-        for (float spikeX : spikePositions) {
+        for (GeometryDashTiming.SpikePosition spike : spikePositions) {
             float jumpCueX = GeometryDashTiming.jumpCueWorldX(
-                    spikeX, speedUnitsPerSecond);
+                    spike.x, speedUnitsPerSecond);
             float cueScreenX = GeometryDashRhythmTrack.cueScreenX(
                     jumpCueX, playerProgressX, width,
                     HIT_LINE_RATIO, worldUnitsPerWidth);
