@@ -76,18 +76,6 @@ public class OverlayService extends Service {
     private TextView geometryDashRhythmTitle;
     private TextView geometryDashRhythmStatus;
     private Button rhythmToggleButton;
-    private float rhythmLevelStartX;
-    private float rhythmLevelEndX;
-    // True when coordinates came from the installed game's actual level geometry.
-    // Bundled timing schedules otherwise use normalized 0..1000 coordinates.
-    private boolean rhythmUsesImportedGeometry;
-    private float estimatedWorldUnitsPerSecond =
-            GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND;
-    private float lastProgressSampleX = Float.NaN;
-    private long lastProgressSampleAt;
-    private float progressAnchorX = Float.NaN;
-    private long progressAnchorAt;
-
     private boolean screenReceiverRegistered = false;
     private Button timerButton;
     private Button collapseButton;
@@ -199,7 +187,6 @@ public class OverlayService extends Service {
                     .getBoolean("active", false);
             if (!captureActive) {
                 hideGeometryDashRhythmBar(false);
-                resetProgressTracking();
             } else if (geometryDashRhythmBarView == null) {
                 // Screen capture starts after the overlay service. Show the bar
                 // only after the capture service confirms that analysis is active.
@@ -669,20 +656,6 @@ public class OverlayService extends Service {
             Toast.makeText(this, "Could not display the floating rhythm bar.",
                     Toast.LENGTH_LONG).show();
         }
-    }
-
-    /**
-     * Prefer real map bounds when the optional local cache exists. For the
-     * bundled Lite plans, normalized bounds let progress percentage drive the
-     * cue lane without reading or importing Geometry Dash's own level files.
-     */
-    private float[] getRhythmLevelBounds(int levelId) {
-        float[] importedBounds = OfficialLevelLibrary.getLevelXBounds(this, levelId);
-        if (importedBounds != null) return importedBounds;
-        if (levelId >= 1 && levelId <= OfficialLevelLibrary.LITE_CLASSIC_LEVEL_COUNT) {
-            return GeometryDashInputPlan.getDefaultLevelBounds();
-        }
-        return null;
     }
 
     private void configureGeometryDashRhythmBar() {
