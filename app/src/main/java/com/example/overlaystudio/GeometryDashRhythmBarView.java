@@ -98,6 +98,10 @@ public final class GeometryDashRhythmBarView extends View {
         spikePositions.clear();
         planTapPositions.clear();
         holdIntervals.clear();
+        timelineTapTimesMs.clear();
+        timelineHoldIntervals.clear();
+        timelineDurationMs = 0L;
+        timelineElapsedMs = 0L;
         patternLoaded = false;
         timelineMode = false;
         playerProgressX = Float.NaN;
@@ -170,6 +174,66 @@ public final class GeometryDashRhythmBarView extends View {
         // made a valid bundled plan look like an empty rhythm bar at level start.
         playerProgressX = minimumX;
         patternLoaded = true;
+        invalidate();
+    }
+
+    /**
+     * Builds a timestamped manual cue lane directly from the selected official
+     * level map. No recorded button/TAS schedule is used.
+     *
+     * Spikes receive the configured jump lead; tap objects cue at alignment.
+     * This time-based mode is intended for levels with a known constant-speed
+     * route. It does not infer ship flight paths.
+     */
+    public void setTimedLevelPattern(JSONArray events, float minimumX,
+                                     float maximumX, long durationMs) {
+        setLevelPattern(events, minimumX, maximumX);
+        timelineTapTimesMs.clear();
+        timelineHoldIntervals.clear();
+        timelineDurationMs = Math.max(0L, durationMs);
+        timelineElapsedMs = 0L;
+
+        if (!patternLoaded || timelineDurationMs <= 0L) {
+            timelineMode = true;
+            patternLoaded = false;
+            invalidate();
+            return;
+        }
+
+        for (float tapX : planTapPositions) {
+            long cueTime = GeometryDashLevelTimeline.worldXToTimeMs(
+                    tapX, minimumX, maximumX, timelineDurationMs);
+            if (cueTime >= 0L && cueTime <= timelineDurationMs) {
+                timelineTapTimesMs.add(cueTime);
+            }
+        }
+
+        long jumpLeadMs = Math.round(
+                GeometryDashTiming.INITIAL_JUMP_LEAD_SECONDS * 1000f);
+        for (GeometryDashTiming.SpikePosition spike : spikePositions) {
+            long cueTime = GeometryDashLevelTimeline.cueTimeBeforeHazardMs(
+                    spike.x, minimumX, maximumX, timelineDurationMs, jumpLeadMs);
+            if (cueTime >= 0L && cueTime <= timelineDurationMs) {
+                timelineTapTimesMs.add(cueTime);
+            }
+        }
+
+        for (HoldInterval hold : holdIntervals) {
+            long startMs = GeometryDashLevelTimeline.worldXToTimeMs(
+                    hold.startX, minimumX, maximumX, timelineDurationMs);
+            long endMs = GeometryDashLevelTimeline.worldXToTimeMs(
+                    hold.endX, minimumX, maximumX, timelineDurationMs);
+            if (startMs >= 0L && endMs > startMs && endMs <= timelineDurationMs) {
+                timelineHoldIntervals.add(new HoldTimeInterval(startMs, endMs));
+            }
+        }
+
+        Collections.sort(timelineTapTimesMs);
+        Collections.sort(timelineHoldIntervals,
+                Comparator.comparingLong(interval -> interval.startMs));
+        timelineMode = true;
+        patternLoaded = !timelineTapTimesMs.isEmpty()
+                || !timelineHoldIntervals.isEmpty();
         invalidate();
     }
 

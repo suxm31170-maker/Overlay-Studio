@@ -72,7 +72,13 @@ public class OverlayService extends Service {
     private View rhythmFloatingView;
     private LayoutParams rhythmFloatingParams;
     private LinearLayout rhythmFloatingCard;
+    private static final long STEREO_MADNESS_DURATION_MS = 89_000L;
+
     private GeometryDashRhythmBarView geometryDashRhythmBarView;
+    private float rhythmTimelineStartX;
+    private float rhythmTimelineEndX;
+    private long rhythmTimelineDurationMs;
+    private int rhythmTimelineLevelId = -1;
     private TextView geometryDashRhythmTitle;
     private TextView geometryDashRhythmStatus;
     private Button rhythmToggleButton;
@@ -612,8 +618,7 @@ public class OverlayService extends Service {
         handler.removeCallbacks(rhythmPatternRetry);
 
         geometryDashRhythmBarView = new GeometryDashRhythmBarView(this);
-        geometryDashRhythmBarView.setLevelPattern(
-                events, levelBounds[0], levelBounds[1]);
+        setGeometryDashLevelPattern(events, levelBounds, levelId);
         geometryDashRhythmTitle = null;
         geometryDashRhythmStatus = null;
         rhythmFloatingCard = null;
@@ -662,6 +667,24 @@ public class OverlayService extends Service {
         }
     }
 
+    private void setGeometryDashLevelPattern(
+            JSONArray events, float[] levelBounds, int levelId) {
+        rhythmTimelineStartX = levelBounds[0];
+        rhythmTimelineEndX = levelBounds[1];
+        rhythmTimelineLevelId = levelId;
+        rhythmTimelineDurationMs = levelId == 1
+                ? STEREO_MADNESS_DURATION_MS : 0L;
+
+        if (levelId == 1) {
+            geometryDashRhythmBarView.setTimedLevelPattern(
+                    events, levelBounds[0], levelBounds[1],
+                    STEREO_MADNESS_DURATION_MS);
+        } else {
+            geometryDashRhythmBarView.setLevelPattern(
+                    events, levelBounds[0], levelBounds[1]);
+        }
+    }
+
     private void configureGeometryDashRhythmBar() {
         if (geometryDashRhythmBarView == null) return;
 
@@ -677,8 +700,7 @@ public class OverlayService extends Service {
             return;
         }
 
-        geometryDashRhythmBarView.setLevelPattern(
-                events, levelBounds[0], levelBounds[1]);
+        setGeometryDashLevelPattern(events, levelBounds, levelId);
         getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE).edit()
                 .putFloat("geometry_dash_progress_anchor_x", -1f)
                 .putLong("geometry_dash_progress_anchor_at", 0L)
@@ -800,16 +822,28 @@ public class OverlayService extends Service {
                 "geometry_dash_speed_units_per_second",
                 GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND);
 
-        // Do not erase the lane just because one or two OCR reads were missed.
-        // Keep the last known position and smoothly extrapolate for up to 3 seconds;
-        // GeometryDashTiming.advanceProgress() freezes it after that safety window.
-        // setLevelPattern() already positions the lane at level start before the
-        // first percentage is recognized, so no anchor is not a reason to blank it.
-        if (anchorAt <= 0L || !Float.isFinite(anchorX) || anchorX < 0f) return;
+        // A missing anchor means gameplay has not started yet or a retry has
+        // reset progress. Keep the timeline at zero instead of leaving old dots
+        // stranded at the previous attempt's position.
+        if (anchorAt <= 0L || !Float.isFinite(anchorX) || anchorX < 0f) {
+            if (rhythmTimelineLevelId == 1) {
+                geometryDashRhythmBarView.setTimelineElapsedMs(0L);
+            }
+            return;
+        }
 
         float progressX = GeometryDashTiming.advanceProgress(
                 anchorX, speed, Math.max(0L, now - anchorAt));
-        geometryDashRhythmBarView.setPlayerProgress(progressX, speed);
+        if (rhythmTimelineLevelId == 1 && rhythmTimelineDurationMs > 0L) {
+            long elapsedMs = GeometryDashLevelTimeline.worldXToTimeMs(
+                    progressX, rhythmTimelineStartX, rhythmTimelineEndX,
+                    rhythmTimelineDurationMs);
+            if (elapsedMs >= 0L) {
+                geometryDashRhythmBarView.setTimelineElapsedMs(elapsedMs);
+            }
+        } else {
+            geometryDashRhythmBarView.setPlayerProgress(progressX, speed);
+        }
     }
 
     private void saveOverlayPosition() {
