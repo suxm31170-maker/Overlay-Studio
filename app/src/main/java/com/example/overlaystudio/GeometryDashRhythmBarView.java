@@ -136,13 +136,24 @@ public final class GeometryDashRhythmBarView extends View {
             }
 
             String category = event.optString("category", "");
-            if (!"SPIKE".equals(category) && !"SAW".equals(category)) continue;
+            String action = event.optString("action", "");
             double x = event.optDouble("x", Double.NaN);
-            if (Double.isFinite(x) && x >= minimumX && x <= maximumX) {
+            if (!Double.isFinite(x) || x < minimumX || x > maximumX) continue;
+
+            // Orbs need a manual tap at alignment. Pads launch automatically;
+            // saws require a separate avoidance model and are not guessed as jumps.
+            if ("TAP_WHEN_ALIGNED".equalsIgnoreCase(action)
+                    || category.endsWith("_ORB")) {
+                planTapPositions.add((float) x);
+            } else if ("SPIKE".equals(category)
+                    || "PLAN_JUMP".equalsIgnoreCase(action)) {
                 spikePositions.add((float) x);
             }
         }
 
+        List<Float> groupedSpikes = GeometryDashTiming.collapseSpikeClusters(spikePositions);
+        spikePositions.clear();
+        spikePositions.addAll(groupedSpikes);
         Collections.sort(spikePositions, Comparator.naturalOrder());
         Collections.sort(planTapPositions, Comparator.naturalOrder());
         levelStartX = minimumX;
