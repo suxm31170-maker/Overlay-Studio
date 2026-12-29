@@ -63,10 +63,10 @@ public class GeometryDashLevelTimelineTest {
     @Test
     public void calibrationMatchesTheKnownReferenceRuntime() {
         GeometryDashLevelTimeline reference = new GeometryDashLevelTimeline(
-                0f, 3115.8f, Collections.emptyList(), 1f);
+                0f, 31158f, Collections.emptyList(), 1f);
         float scale = GeometryDashLevelTimeline.calibrationScale(reference, 89000L);
         GeometryDashLevelTimeline calibrated = new GeometryDashLevelTimeline(
-                0f, 3115.8f, Collections.emptyList(), scale);
+                0f, 31158f, Collections.emptyList(), scale);
         assertEquals(89000L, calibrated.getDurationMs());
     }
 
