@@ -52,7 +52,7 @@ public class ScreenCaptureService extends Service {
     private static final int BRAWL_STARS_SAMPLE_WIDTH = 160;
     private static final int GENERAL_SAMPLE_WIDTH = 128;
     private static final long GEOMETRY_DASH_FRAME_INTERVAL_MS = 100L;
-    private static final long PERCENTAGE_OCR_INTERVAL_MS = 350L;
+    private static final long PERCENTAGE_OCR_INTERVAL_MS = 250L;
     private static final long PERCENTAGE_OCR_STALE_MS = 1800L;
     private static final int PERCENTAGE_OCR_MAX_WIDTH = 1280;
     private static final long DEFAULT_FRAME_INTERVAL_MS = 250L;
@@ -445,15 +445,15 @@ public class ScreenCaptureService extends Service {
                 int previousStablePercent = latestNumericProgressPercent < 0f
                         ? -1 : Math.round(latestNumericProgressPercent);
 
-                if (previousStablePercent >= 25 && percent <= 20
-                        && percent < previousStablePercent - 5) {
+                if (previousStablePercent >= 3 && percent <= 2
+                        && percent < previousStablePercent - 1) {
                     if (pendingTimelineRestartAt == 0L
-                            || frameCapturedAt - pendingTimelineRestartAt > 1500L) {
+                            || frameCapturedAt - pendingTimelineRestartAt > 1800L) {
                         pendingTimelineRestartAt = frameCapturedAt;
                         pendingTimelineRestartPercent = percent;
                     }
                 } else if (pendingTimelineRestartAt > 0L
-                        && frameCapturedAt - pendingTimelineRestartAt > 1500L) {
+                        && frameCapturedAt - pendingTimelineRestartAt > 1800L) {
                     pendingTimelineRestartAt = 0L;
                     pendingTimelineRestartPercent = -1;
                 }
