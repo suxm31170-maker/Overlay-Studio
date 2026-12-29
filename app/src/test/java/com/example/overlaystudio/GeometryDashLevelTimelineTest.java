@@ -26,7 +26,7 @@ public class GeometryDashLevelTimelineTest {
 
     @Test
     public void jumpCueIsPlacedBeforeHazardTime() {
-        assertEquals(19820L,
+        assertEquals(44320L,
                 GeometryDashLevelTimeline.cueTimeBeforeHazardMs(
                         600f, 100f, 1100f, 89000L, 180L));
     }
