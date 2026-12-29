@@ -1,5 +1,9 @@
 package com.example.overlaystudio;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
 /**
  * Timing calculations for the built-in Geometry Dash level guide.
  *
@@ -78,6 +82,32 @@ public final class GeometryDashTiming {
         float correction = (measuredX - predictedX) * 0.20f;
         correction = clamp(correction, -10f, 10f);
         return predictedX + correction;
+    }
+
+    /**
+     * Collapses adjacent spike objects into one jump cue. A triple spike is one
+     * jump, not three independent taps. Grid spacing is 30 units; 35 joins
+     * adjacent pieces without merging hazards separated by a full tile.
+     */
+    public static List<Float> collapseSpikeClusters(List<Float> positions) {
+        List<Float> sorted = new ArrayList<>();
+        if (positions == null || positions.isEmpty()) return sorted;
+        for (Float value : positions) {
+            if (value != null && Float.isFinite(value)) sorted.add(value);
+        }
+        Collections.sort(sorted);
+        List<Float> result = new ArrayList<>();
+        float clusterStart = Float.NaN;
+        float previous = Float.NaN;
+        for (float value : sorted) {
+            if (!Float.isFinite(clusterStart) || value - previous > 35f) {
+                if (Float.isFinite(clusterStart)) result.add(clusterStart);
+                clusterStart = value;
+            }
+            previous = value;
+        }
+        if (Float.isFinite(clusterStart)) result.add(clusterStart);
+        return result;
     }
 
     private static boolean validSpeed(float value) {
