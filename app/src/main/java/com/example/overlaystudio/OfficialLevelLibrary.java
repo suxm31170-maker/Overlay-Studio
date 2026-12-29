@@ -173,7 +173,7 @@ public final class OfficialLevelLibrary {
             // The old LevelData.plist path is retained only as a legacy fallback.
             Map<Integer, byte[]> levelFiles = new LinkedHashMap<>();
             try {
-                levelFiles.putAll(readLevelFilesFromPackageAssets(appContext, appInfo));
+                levelFiles.putAll(readLevelFilesFromPackageAssets(appContext, appInfo, expectedLevels));
             } catch (Exception ignored) {
                 // Continue with the installed APK/split APK scan below.
             }
@@ -344,12 +344,47 @@ public final class OfficialLevelLibrary {
      * directory. AssetManager paths omit the APK's leading "assets/" component.
      */
     private static Map<Integer, byte[]> readLevelFilesFromPackageAssets(
-            Context context, ApplicationInfo appInfo)
+            Context context, ApplicationInfo appInfo, int expectedLevelCount)
             throws PackageManager.NameNotFoundException, IOException {
         Context gameContext = context.createPackageContext(appInfo.packageName, 0);
         Map<Integer, byte[]> found = new LinkedHashMap<>();
-        int[] visited = new int[]{0};
-        collectLevelAssets(gameContext.getAssets(), "", 0, visited, found);
+        AssetManager assets = gameContext.getAssets();
+
+        // The normal Geometry Dash layout is deterministic. Probe those exact paths
+        // first instead of walking thousands of unrelated game assets on every import.
+        String[] roots = {
+                "Resources/levels/", "resources/levels/",
+                "Resources/Levels/", "resources/Levels/"
+        };
+        for (int id = 1; id <= expectedLevelCount; id++) {
+            boolean loaded = false;
+            for (String root : roots) {
+                String[] names = {id + ".txt", id + ".TXT"};
+                for (String name : names) {
+                    try (InputStream input = assets.open(root + name)) {
+                        found.put(id, readBounded(input, MAX_LEVEL_FILE_BYTES));
+                        loaded = true;
+                        break;
+                    } catch (IOException ignored) {
+                        // Try the next common directory/file-name casing.
+                    }
+                }
+                if (loaded) break;
+            }
+        }
+
+        boolean complete = true;
+        for (int id = 1; id <= expectedLevelCount; id++) {
+            if (!found.containsKey(id)) {
+                complete = false;
+                break;
+            }
+        }
+        if (!complete) {
+            // Compatibility fallback for game builds using a different asset layout.
+            int[] visited = new int[]{0};
+            collectLevelAssets(assets, "", 0, visited, found);
+        }
         return found;
     }
 
@@ -448,20 +483,61 @@ public final class OfficialLevelLibrary {
         Map<Integer, byte[]> found = new LinkedHashMap<>();
         if (apks == null) return found;
 
+        String[] roots = {
+                "assets/Resources/levels/", "assets/resources/levels/",
+                "assets/Resources/Levels/", "assets/resources/Levels/",
+                "Resources/levels/", "resources/levels/",
+                "Resources/Levels/", "resources/Levels/"
+        };
+
         for (File apk : apks) {
             if (apk == null || !apk.isFile() || !apk.canRead()) continue;
             try (ZipFile zip = new ZipFile(apk)) {
-                java.util.Enumeration<? extends ZipEntry> entries = zip.entries();
-                while (entries.hasMoreElements()) {
-                    ZipEntry entry = entries.nextElement();
-                    if (entry.isDirectory()) continue;
-                    int levelId = getLevelFileId(entry.getName(), expectedLevelCount);
-                    if (levelId <= 0 || found.containsKey(levelId)) continue;
-                    try {
-                        found.put(levelId, readBounded(
-                                zip.getInputStream(entry), MAX_LEVEL_FILE_BYTES));
-                    } catch (IOException ignored) {
-                        // Continue scanning; a split APK may contain a readable copy.
+                // ZipFile.getEntry() is a direct lookup. On standard installs this
+                // avoids enumerating the entire APK just to find 21 small level files.
+                for (int id = 1; id <= expectedLevelCount; id++) {
+                    if (found.containsKey(id)) continue;
+                    boolean loaded = false;
+                    for (String root : roots) {
+                        String[] names = {id + ".txt", id + ".TXT"};
+                        for (String name : names) {
+                            ZipEntry entry = zip.getEntry(root + name);
+                            if (entry == null || entry.isDirectory()) continue;
+                            try {
+                                found.put(id, readBounded(
+                                        zip.getInputStream(entry), MAX_LEVEL_FILE_BYTES));
+                                loaded = true;
+                                break;
+                            } catch (IOException ignored) {
+                                // Try another spelling or the next split APK.
+                            }
+                        }
+                        if (loaded) break;
+                    }
+                }
+
+                boolean complete = true;
+                for (int id = 1; id <= expectedLevelCount; id++) {
+                    if (!found.containsKey(id)) {
+                        complete = false;
+                        break;
+                    }
+                }
+
+                if (!complete) {
+                    // Last-resort compatibility scan for unusual capitalization/layouts.
+                    java.util.Enumeration<? extends ZipEntry> entries = zip.entries();
+                    while (entries.hasMoreElements()) {
+                        ZipEntry entry = entries.nextElement();
+                        if (entry.isDirectory()) continue;
+                        int levelId = getLevelFileId(entry.getName(), expectedLevelCount);
+                        if (levelId <= 0 || found.containsKey(levelId)) continue;
+                        try {
+                            found.put(levelId, readBounded(
+                                    zip.getInputStream(entry), MAX_LEVEL_FILE_BYTES));
+                        } catch (IOException ignored) {
+                            // Continue scanning; a split APK may contain a readable copy.
+                        }
                     }
                 }
             }
@@ -947,6 +1023,68 @@ public final class OfficialLevelLibrary {
                     cache.optInt("editionLevelCount", FULL_CLASSIC_LEVEL_COUNT));
         } catch (Exception ignored) {
             return null;
+        }
+    }
+
+    /**
+     * Validates the entire compressed cache with one file read. The old activity
+     * called getLevelXBounds() and getLevelEventSequence() for every level; each
+     * call decompressed and reparsed the full cache, causing dozens of full reads.
+     */
+    public static boolean hasCompleteLevelMaps(Context context, int expectedLevelCount) {
+        if (context == null) return false;
+        int required = Math.max(1, Math.min(LEVEL_NAMES.length, expectedLevelCount));
+        File cacheFile = new File(context.getFilesDir(), CACHE_NAME);
+        if (!cacheFile.isFile()) return false;
+
+        try (GZIPInputStream gzip = new GZIPInputStream(new FileInputStream(cacheFile))) {
+            byte[] bytes = readBounded(gzip, MAX_DECOMPRESSED_LEVEL_BYTES);
+            JSONObject cache = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
+            if (cache.optInt("classicLevelCount", 0) < required
+                    || cache.optInt("hazards", 0) <= 0) {
+                return false;
+            }
+
+            JSONArray levels = cache.optJSONArray("levels");
+            if (levels == null) return false;
+            boolean[] found = new boolean[required + 1];
+
+            for (int i = 0; i < levels.length(); i++) {
+                JSONObject level = levels.optJSONObject(i);
+                if (level == null) continue;
+                int id = level.optInt("id", -1);
+                if (id < 1 || id > required) continue;
+
+                JSONArray objects = level.optJSONArray("objects");
+                JSONArray events = level.optJSONArray("eventSequence");
+                if (objects == null || objects.length() == 0
+                        || events == null || events.length() == 0) {
+                    return false;
+                }
+
+                double minimumX = Double.POSITIVE_INFINITY;
+                double maximumX = Double.NEGATIVE_INFINITY;
+                for (int j = 0; j < objects.length(); j++) {
+                    JSONObject object = objects.optJSONObject(j);
+                    if (object == null) continue;
+                    double x = object.optDouble("x", Double.NaN);
+                    if (!Double.isFinite(x) || x < -1000000d || x > 100000000d) continue;
+                    minimumX = Math.min(minimumX, x);
+                    maximumX = Math.max(maximumX, x);
+                }
+                if (!Double.isFinite(minimumX) || !Double.isFinite(maximumX)
+                        || maximumX <= minimumX) {
+                    return false;
+                }
+                found[id] = true;
+            }
+
+            for (int id = 1; id <= required; id++) {
+                if (!found[id]) return false;
+            }
+            return true;
+        } catch (Exception ignored) {
+            return false;
         }
     }
 
