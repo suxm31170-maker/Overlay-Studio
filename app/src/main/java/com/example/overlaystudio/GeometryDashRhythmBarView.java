@@ -127,6 +127,10 @@ public final class GeometryDashRhythmBarView extends View {
         timelineHoldIntervals.clear();
         manualModeSections.clear();
         currentManualModeLabel = "";
+        setContentDescription(
+                "Geometry Dash guide. Orange triangle means jump at the yellow line. "
+                        + "Blue diamond means tap an orb at the yellow line. "
+                        + "Green bar means hold until it ends.");
         timelineDurationMs = 0L;
         timelineElapsedMs = 0L;
         patternLoaded = false;
@@ -237,8 +241,8 @@ public final class GeometryDashRhythmBarView extends View {
         levelEndX = maximumX;
         // A valid map with no supported cues must not look like a working guide.
         playerProgressX = minimumX;
-        patternLoaded = !spikePositions.isEmpty() || !planTapPositions.isEmpty()
-                || !holdIntervals.isEmpty() || !manualModeSections.isEmpty();
+        patternLoaded = !spikePositions.isEmpty()
+                || !planTapPositions.isEmpty() || !holdIntervals.isEmpty();
         updateCurrentManualModeLabel(minimumX);
         invalidate();
     }
@@ -467,8 +471,13 @@ public final class GeometryDashRhythmBarView extends View {
             paint.setTextSize(dp(9));
             paint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
             String manualText = "MANUAL " + currentManualModeLabel + "  •  IGNORE CUES";
+            float availableWidth = Math.max(dp(40), right - left - dp(8));
+            while (paint.measureText(manualText) > availableWidth
+                    && paint.getTextSize() > dp(6)) {
+                paint.setTextSize(paint.getTextSize() - dp(0.5f));
+            }
             float textWidth = paint.measureText(manualText);
-            float textX = Math.max(left + dp(4), (width - textWidth) * 0.5f);
+            float textX = left + Math.max(dp(4), (availableWidth - textWidth) * 0.5f);
             canvas.drawText(manualText, textX, centerY + dp(3), paint);
             paint.setTypeface(Typeface.DEFAULT);
             return;
