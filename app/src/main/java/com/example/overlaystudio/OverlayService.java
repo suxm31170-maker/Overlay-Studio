@@ -667,8 +667,9 @@ public class OverlayService extends Service {
         rhythmFloatingParams.x = Math.max(0, Math.min(
                 Math.max(0, screenWidth - barWidth),
                 positionPreferences.getInt("x", defaultX)));
-        rhythmFloatingParams.y = Math.max(defaultY, Math.min(
-                maximumY, positionPreferences.getInt("y", defaultY)));
+        // Ignore legacy draggable positions. Keep the lane in the reserved
+        // upper strip so its own pixels never enter the lower-scene motion scan.
+        rhythmFloatingParams.y = defaultY;
 
         // Passive overlay: all touch input passes through to the game.
         rhythmFloatingView = geometryDashRhythmBarView;
