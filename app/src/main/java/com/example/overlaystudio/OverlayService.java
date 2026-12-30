@@ -629,7 +629,8 @@ public class OverlayService extends Service {
         int screenWidth = getResources().getDisplayMetrics().widthPixels;
         int screenHeight = getResources().getDisplayMetrics().heightPixels;
         int defaultX = dp(12);
-        int defaultY = dp(84);
+        // Keep the cue lane clear of the toolbox's default touch area.
+        int defaultY = dp(48);
         android.content.SharedPreferences positionPreferences =
                 getSharedPreferences(RHYTHM_PREFS, MODE_PRIVATE);
 
@@ -641,6 +642,17 @@ public class OverlayService extends Service {
                 LayoutParams.FLAG_NOT_FOCUSABLE | LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
         rhythmFloatingParams.gravity = Gravity.TOP | Gravity.START;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            android.hardware.input.InputManager inputManager =
+                    getSystemService(android.hardware.input.InputManager.class);
+            float systemLimit = inputManager != null
+                    ? inputManager.getMaximumObscuringOpacityForTouch() : 0.8f;
+            // Stay below the device limit so Android permits touches to reach the game.
+            rhythmFloatingParams.alpha = Math.max(0f,
+                    Math.min(0.75f, systemLimit - 0.05f));
+        } else {
+            rhythmFloatingParams.alpha = 0.75f;
+        }
         rhythmFloatingParams.x = Math.max(0, Math.min(
                 Math.max(0, screenWidth - barWidth),
                 positionPreferences.getInt("x", defaultX)));
