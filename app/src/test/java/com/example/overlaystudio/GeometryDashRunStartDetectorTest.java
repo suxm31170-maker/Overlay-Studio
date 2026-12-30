@@ -45,8 +45,9 @@ public class GeometryDashRunStartDetectorTest {
         assertEquals(0L, detector.observe(1, 1000L, true));
         assertEquals(0L, detector.observe(8, 1250L, true));
         assertFalse(detector.hasStarted());
-        assertEquals(0L, detector.observe(8, 1500L, true));
+        assertEquals(1500L, detector.observe(8, 1500L, true));
         assertTrue(detector.hasStarted());
+        assertEquals(8, detector.getStartPercent());
     }
 
     @Test
