@@ -1,16 +1,16 @@
 package com.example.overlaystudio;
 
 /**
- * Confirms a Geometry Dash run from the in-level percentage HUD.
+ * Confirms the beginning of a real Geometry Dash run.
  *
- * A single HUD number is not enough: menus and transitions can animate too.
- * The detector waits for a low starting percentage followed by forward
- * progress, then returns the timestamp of that first low reading.
+ * A low percentage alone can be read from a menu, preview, or transition.
+ * The detector therefore requires the HUD percentage to advance AND recent
+ * horizontal scene movement before it releases the start timestamp.
  */
 public final class GeometryDashRunStartDetector {
     private static final int MAX_INITIAL_PERCENT = 5;
-    private static final int MAX_CONFIRMATION_PERCENT = 10;
-    private static final long CONFIRMATION_WINDOW_MS = 6000L;
+    private static final int MAX_CONFIRMATION_PERCENT = 15;
+    private static final long CONFIRMATION_WINDOW_MS = 2000L;
 
     private int candidatePercent = -1;
     private long candidateAtMs;
@@ -18,11 +18,11 @@ public final class GeometryDashRunStartDetector {
     private boolean started;
 
     /**
-     * Returns the estimated run-start timestamp once confirmed, otherwise 0.
-     * The first reading must be near the beginning of the level, and a later
-     * reading must show plausible forward progress within the confirmation window.
+     * Returns the timestamp of the first low-percent reading once both
+     * forward HUD progress and recent scene movement are confirmed.
      */
-    public synchronized long observe(int percent, long timestampMs) {
+    public synchronized long observe(int percent, long timestampMs,
+                                     boolean sceneAdvancing) {
         if (started || percent < 0 || percent > 100 || timestampMs <= 0L) {
             return 0L;
         }
@@ -33,7 +33,12 @@ public final class GeometryDashRunStartDetector {
             return 0L;
         }
 
-        if (percent > candidatePercent && percent <= MAX_CONFIRMATION_PERCENT) {
+        if (percent > MAX_CONFIRMATION_PERCENT) {
+            clearCandidate();
+            return 0L;
+        }
+
+        if (percent > candidatePercent && sceneAdvancing) {
             started = true;
             startPercent = candidatePercent;
             return candidateAtMs;
@@ -54,8 +59,7 @@ public final class GeometryDashRunStartDetector {
     }
 
     public synchronized void reset() {
-        candidatePercent = -1;
-        candidateAtMs = 0L;
+        clearCandidate();
         startPercent = -1;
         started = false;
     }
@@ -65,8 +69,12 @@ public final class GeometryDashRunStartDetector {
             candidatePercent = percent;
             candidateAtMs = timestampMs;
         } else {
-            candidatePercent = -1;
-            candidateAtMs = 0L;
+            clearCandidate();
         }
+    }
+
+    private void clearCandidate() {
+        candidatePercent = -1;
+        candidateAtMs = 0L;
     }
 }

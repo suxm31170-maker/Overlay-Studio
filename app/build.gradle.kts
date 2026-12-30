@@ -10,8 +10,8 @@ android {
         applicationId = "com.example.overlaystudio.preview2"
         minSdk = 26
         targetSdk = 35
-        versionCode = 39
-        versionName = "1.19.6-passive-assist"
+        versionCode = 40
+        versionName = "1.19.7-live-progress"
     }
 
     compileOptions {

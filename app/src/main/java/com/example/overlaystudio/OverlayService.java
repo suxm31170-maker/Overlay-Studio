@@ -620,8 +620,15 @@ public class OverlayService extends Service {
         setGeometryDashLevelPattern(events, levelBounds, levelId);
         long existingRunStartAt = capturePreferences.getLong(
                 "geometry_dash_timeline_start_at", 0L);
+        long existingAnchorAt = capturePreferences.getLong(
+                "geometry_dash_progress_anchor_at", 0L);
+        float existingAnchorX = capturePreferences.getFloat(
+                "geometry_dash_progress_anchor_x", -1f);
+        boolean hasConfirmedPosition = existingRunStartAt > 0L
+                && existingAnchorAt > 0L && Float.isFinite(existingAnchorX)
+                && existingAnchorX >= 0f;
         geometryDashRhythmBarView.setVisibility(
-                existingRunStartAt > 0L ? View.VISIBLE : View.INVISIBLE);
+                hasConfirmedPosition ? View.VISIBLE : View.INVISIBLE);
         geometryDashRhythmTitle = null;
         geometryDashRhythmStatus = null;
         rhythmFloatingCard = null;
@@ -629,8 +636,11 @@ public class OverlayService extends Service {
         int screenWidth = getResources().getDisplayMetrics().widthPixels;
         int screenHeight = getResources().getDisplayMetrics().heightPixels;
         int defaultX = dp(12);
-        // Keep the cue lane clear of the toolbox's default touch area.
-        int defaultY = dp(48);
+        // Keep the cue lane below the top HUD / OCR scan bands so it cannot
+        // cover the progress display or contaminate its own screen analysis.
+        int maximumY = Math.max(0, screenHeight - dp(38));
+        int defaultY = Math.min(maximumY,
+                Math.max(dp(80), Math.round(screenHeight * 0.22f)));
         android.content.SharedPreferences positionPreferences =
                 getSharedPreferences(RHYTHM_PREFS, MODE_PRIVATE);
 
@@ -639,7 +649,8 @@ public class OverlayService extends Service {
                 barWidth,
                 dp(38),
                 LayoutParams.TYPE_APPLICATION_OVERLAY,
-                LayoutParams.FLAG_NOT_FOCUSABLE | LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                LayoutParams.FLAG_NOT_FOCUSABLE | LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | LayoutParams.FLAG_NOT_TOUCHABLE,
                 PixelFormat.TRANSLUCENT);
         rhythmFloatingParams.gravity = Gravity.TOP | Gravity.START;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -656,9 +667,8 @@ public class OverlayService extends Service {
         rhythmFloatingParams.x = Math.max(0, Math.min(
                 Math.max(0, screenWidth - barWidth),
                 positionPreferences.getInt("x", defaultX)));
-        rhythmFloatingParams.y = Math.max(0, Math.min(
-                Math.max(0, screenHeight - dp(38)),
-                positionPreferences.getInt("y", defaultY)));
+        rhythmFloatingParams.y = Math.max(defaultY, Math.min(
+                maximumY, positionPreferences.getInt("y", defaultY)));
 
         // Passive overlay: all touch input passes through to the game.
         rhythmFloatingView = geometryDashRhythmBarView;
@@ -693,12 +703,11 @@ public class OverlayService extends Service {
         }
 
         rhythmTimelineLevelId = levelId;
-        List<GeometryDashLevelTimeline.SpeedChange> speedChanges =
-                getGeometryDashSpeedChanges(events);
-        rhythmTimeline = new GeometryDashLevelTimeline(
-                levelBounds[0], levelBounds[1], speedChanges,
-                getGeometryDashTimelineCalibrationScale());
-        geometryDashRhythmBarView.setTimedLevelPattern(events, rhythmTimeline);
+        rhythmTimeline = null;
+        // Keep cues attached to the player's measured map position. A fixed
+        // 89-second prediction drifts whenever the actual run speed differs.
+        geometryDashRhythmBarView.setLevelPattern(
+                events, levelBounds[0], levelBounds[1]);
     }
 
     private List<GeometryDashLevelTimeline.SpeedChange> getGeometryDashSpeedChanges(
@@ -874,13 +883,16 @@ public class OverlayService extends Service {
             return;
         }
 
-        // The lane uses one monotonic clock from Play detection. Progress OCR is
-        // retained as a fallback for position tracking, but no longer drives the
-        // animation, so missed HUD frames cannot make cues freeze or drift.
         long now = SystemClock.elapsedRealtime();
-        long timelineStartAt = preferences.getLong("geometry_dash_timeline_start_at", 0L);
-        if (timelineStartAt <= 0L) {
-            // Keep the overlay out of the way until a real run is confirmed.
+        long runStartAt = preferences.getLong("geometry_dash_timeline_start_at", 0L);
+        long anchorAt = preferences.getLong("geometry_dash_progress_anchor_at", 0L);
+        float anchorX = preferences.getFloat("geometry_dash_progress_anchor_x", -1f);
+        long lastSceneMotionAt = preferences.getLong(
+                "geometry_dash_last_scene_motion_at", 0L);
+
+        boolean hasLivePosition = runStartAt > 0L && anchorAt > 0L
+                && Float.isFinite(anchorX) && anchorX >= 0f && lastSceneMotionAt > 0L;
+        if (!hasLivePosition) {
             if (rhythmFloatingView.getVisibility() != View.INVISIBLE) {
                 rhythmFloatingView.setVisibility(View.INVISIBLE);
             }
@@ -889,21 +901,13 @@ public class OverlayService extends Service {
         if (rhythmFloatingView.getVisibility() != View.VISIBLE) {
             rhythmFloatingView.setVisibility(View.VISIBLE);
         }
-        if (rhythmTimeline != null) {
-            long elapsedMs = GeometryDashPlaybackClock.elapsedMs(now, timelineStartAt);
-            geometryDashRhythmBarView.setTimelineElapsedMs(elapsedMs);
-            return;
-        }
 
-        long anchorAt = preferences.getLong("geometry_dash_progress_anchor_at", 0L);
-        float anchorX = preferences.getFloat("geometry_dash_progress_anchor_x", -1f);
         float speed = preferences.getFloat(
                 "geometry_dash_speed_units_per_second",
                 GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND);
-        if (anchorAt <= 0L || !Float.isFinite(anchorX) || anchorX < 0f) return;
-
-        float progressX = GeometryDashTiming.advanceProgress(
-                anchorX, speed, Math.max(0L, now - anchorAt));
+        float progressX = GeometryDashTiming.advanceProgressWhileMoving(
+                anchorX, speed, anchorAt, now, lastSceneMotionAt, 500L);
+        if (!Float.isFinite(progressX)) return;
         geometryDashRhythmBarView.setPlayerProgress(progressX, speed);
     }
 

@@ -72,6 +72,46 @@ public final class GeometryDashTiming {
     }
 
     /**
+     * Interpolates only while the captured game scene is still moving.
+     * A paused game or death screen therefore cannot keep pulling cues forward.
+     */
+    public static float advanceProgressWhileMoving(
+            float anchorX, float speedUnitsPerSecond, long anchorAtMs,
+            long nowMs, long lastSceneMotionAtMs, long motionGraceMs) {
+        if (!Float.isFinite(anchorX) || !Float.isFinite(speedUnitsPerSecond)
+                || speedUnitsPerSecond <= 0f || anchorAtMs <= 0L
+                || nowMs < anchorAtMs) {
+            return Float.NaN;
+        }
+        if (lastSceneMotionAtMs <= 0L || nowMs < lastSceneMotionAtMs) {
+            return anchorX;
+        }
+
+        long grace = Math.max(0L, motionGraceMs);
+        long motionDeadline = lastSceneMotionAtMs > Long.MAX_VALUE - grace
+                ? Long.MAX_VALUE : lastSceneMotionAtMs + grace;
+        long effectiveNow = Math.min(nowMs, motionDeadline);
+        if (effectiveNow <= anchorAtMs) return anchorX;
+        return advanceProgress(anchorX, speedUnitsPerSecond, effectiveNow - anchorAtMs);
+    }
+
+    /**
+     * Rejects visual progress-bar jumps that are too large for the elapsed time.
+     * This prevents a bright menu element or bad frame match from teleporting cues.
+     */
+    public static boolean isPlausibleProgressAdvance(
+            float previousPercent, float currentPercent, long elapsedMs) {
+        if (!Float.isFinite(previousPercent) || !Float.isFinite(currentPercent)
+                || previousPercent < 0f || currentPercent > 100f
+                || elapsedMs < 150L || currentPercent <= previousPercent) {
+            return false;
+        }
+        float maximumDelta = Math.min(12f,
+                Math.max(2f, 0.5f + elapsedMs * 0.015f));
+        return currentPercent - previousPercent <= maximumDelta;
+    }
+
+    /**
      * Collapses adjacent spike objects into one jump cue. A triple spike is one
      * jump, not three independent taps. Grid spacing is 30 units; 35 joins
      * adjacent pieces without merging hazards separated by a full tile.

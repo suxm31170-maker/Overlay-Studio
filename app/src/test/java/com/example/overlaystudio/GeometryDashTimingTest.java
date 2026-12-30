@@ -96,4 +96,37 @@ public class GeometryDashTimingTest {
         assertTrue(Float.isNaN(GeometryDashTiming.jumpCueWorldX(Float.NaN, 300f)));
         assertTrue(Float.isNaN(GeometryDashTiming.jumpCueWorldX(100f, 0f)));
     }
+    @Test
+    public void positionInterpolationStopsShortlyAfterSceneMotionStops() {
+        float progress = GeometryDashTiming.advanceProgressWhileMoving(
+                100f, 100f, 1000L, 5000L, 1800L, 500L);
+        assertEquals(230f, progress, 0.001f);
+    }
+
+    @Test
+    public void positionDoesNotAdvanceWithoutSceneMotionEvidence() {
+        float progress = GeometryDashTiming.advanceProgressWhileMoving(
+                100f, 100f, 1000L, 2000L, 0L, 500L);
+        assertEquals(100f, progress, 0.001f);
+    }
+
+    @Test
+    public void positionInterpolationContinuesWhenSceneIsStillMoving() {
+        float progress = GeometryDashTiming.advanceProgressWhileMoving(
+                100f, 100f, 1000L, 2000L, 1900L, 500L);
+        assertEquals(200f, progress, 0.001f);
+    }
+
+    @Test
+    public void visualProgressGateRejectsImplausibleJumps() {
+        assertFalse(GeometryDashTiming.isPlausibleProgressAdvance(2f, 40f, 250L));
+        assertTrue(GeometryDashTiming.isPlausibleProgressAdvance(2f, 3f, 250L));
+    }
+
+    @Test
+    public void visualProgressGateRejectsStaleOrBackwardReadings() {
+        assertFalse(GeometryDashTiming.isPlausibleProgressAdvance(10f, 9f, 500L));
+        assertFalse(GeometryDashTiming.isPlausibleProgressAdvance(10f, 12f, 100L));
+    }
+
 }
