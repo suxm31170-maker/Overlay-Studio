@@ -617,6 +617,10 @@ public class OverlayService extends Service {
 
         geometryDashRhythmBarView = new GeometryDashRhythmBarView(this);
         setGeometryDashLevelPattern(events, levelBounds, levelId);
+        long existingRunStartAt = capturePreferences.getLong(
+                "geometry_dash_timeline_start_at", 0L);
+        geometryDashRhythmBarView.setVisibility(
+                existingRunStartAt > 0L ? View.VISIBLE : View.INVISIBLE);
         geometryDashRhythmTitle = null;
         geometryDashRhythmStatus = null;
         rhythmFloatingCard = null;
