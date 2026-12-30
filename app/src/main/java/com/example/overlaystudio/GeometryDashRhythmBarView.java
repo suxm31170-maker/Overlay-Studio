@@ -201,7 +201,6 @@ public final class GeometryDashRhythmBarView extends View {
             }
 
             String category = event.optString("category", "");
-            String action = event.optString("action", "");
             double x = event.optDouble("x", Double.NaN);
             if (!Double.isFinite(x) || x < minimumX || x > maximumX) continue;
 
@@ -448,7 +447,7 @@ public final class GeometryDashRhythmBarView extends View {
             drawLegendText(canvas, "HOLD", left + dp(105), dp(14), HOLD_CUE);
             actionLabelX = left + dp(145);
         }
-        drawLegendText(canvas, "ACT AT LINE", actionLabelX, dp(14), Color.WHITE);
+        drawLegendText(canvas, "YELLOW = ACT", actionLabelX, dp(14), Color.WHITE);
 
         paint.setColor(TRACK);
         paint.setStrokeWidth(dp(2));
