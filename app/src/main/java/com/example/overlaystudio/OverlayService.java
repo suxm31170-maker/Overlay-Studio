@@ -476,7 +476,8 @@ public class OverlayService extends Service {
         params = new LayoutParams(
                 LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
                 LayoutParams.TYPE_APPLICATION_OVERLAY,
-                LayoutParams.FLAG_NOT_FOCUSABLE | LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                LayoutParams.FLAG_NOT_FOCUSABLE | LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | LayoutParams.FLAG_NOT_TOUCHABLE,
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.START;
 
@@ -647,7 +648,7 @@ public class OverlayService extends Service {
                 Math.max(0, screenHeight - dp(38)),
                 positionPreferences.getInt("y", defaultY)));
 
-        attachRhythmDragHandle(geometryDashRhythmBarView);
+        // Passive overlay: all touch input passes through to the game.
         rhythmFloatingView = geometryDashRhythmBarView;
         try {
             windowManager.addView(rhythmFloatingView, rhythmFloatingParams);
@@ -866,6 +867,16 @@ public class OverlayService extends Service {
         // animation, so missed HUD frames cannot make cues freeze or drift.
         long now = SystemClock.elapsedRealtime();
         long timelineStartAt = preferences.getLong("geometry_dash_timeline_start_at", 0L);
+        if (timelineStartAt <= 0L) {
+            // Keep the overlay out of the way until a real run is confirmed.
+            if (rhythmFloatingView.getVisibility() != View.INVISIBLE) {
+                rhythmFloatingView.setVisibility(View.INVISIBLE);
+            }
+            return;
+        }
+        if (rhythmFloatingView.getVisibility() != View.VISIBLE) {
+            rhythmFloatingView.setVisibility(View.VISIBLE);
+        }
         if (rhythmTimeline != null) {
             long elapsedMs = GeometryDashPlaybackClock.elapsedMs(now, timelineStartAt);
             geometryDashRhythmBarView.setTimelineElapsedMs(elapsedMs);
