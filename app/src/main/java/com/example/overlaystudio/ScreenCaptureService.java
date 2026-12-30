@@ -524,9 +524,6 @@ public class ScreenCaptureService extends Service {
                 if (stablePercent >= 0) {
                     long acceptedAt = progressStabilizer.getLastAcceptedAt();
                     boolean confirmedRestart = progressStabilizer.wasLastObservationReset();
-                    boolean visualProgressFresh = latestVisualProgressAt > 0L
-                            && now >= latestVisualProgressAt
-                            && now - latestVisualProgressAt <= 700L;
                     if ((confirmedRestart || (previousStablePercent >= 0
                             && stablePercent < previousStablePercent))
                             && runStartDetector.hasStarted()) {
@@ -548,7 +545,10 @@ public class ScreenCaptureService extends Service {
                             // anchor uses the current HUD reading to avoid starting behind.
                             startRhythmPosition(detectedRunStartAt, acceptedAt, stablePercent);
                         }
-                    } else if (stablePercent > previousStablePercent && !visualProgressFresh) {
+                    } else if (stablePercent > previousStablePercent) {
+                        // OCR is a second absolute-position source. The position
+                        // updater is monotonic, so a coarser integer reading cannot
+                        // pull the lane backwards over a more precise visual sample.
                         updateRhythmPosition(acceptedAt, stablePercent);
                     }
 
