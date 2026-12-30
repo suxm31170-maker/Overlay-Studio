@@ -507,9 +507,8 @@ public class ScreenCaptureService extends Service {
                     boolean visualProgressFresh = latestVisualProgressAt > 0L
                             && now >= latestVisualProgressAt
                             && now - latestVisualProgressAt <= 700L;
-                    if ((confirmedRestart || (previousStablePercent >= 0
-                            && stablePercent < previousStablePercent))
-                            && runStartDetector.hasStarted()) {
+                    if (confirmedRestart || (previousStablePercent >= 0
+                            && stablePercent < previousStablePercent)) {
                         long restartAt = pendingTimelineRestartAt > 0L
                                 ? pendingTimelineRestartAt : acceptedAt;
                         int restartPercent = pendingTimelineRestartPercent >= 0

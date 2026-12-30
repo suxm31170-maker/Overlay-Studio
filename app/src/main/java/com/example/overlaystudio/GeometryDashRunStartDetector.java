@@ -8,7 +8,7 @@ package com.example.overlaystudio;
  * progress, then returns the timestamp of that first low reading.
  */
 public final class GeometryDashRunStartDetector {
-    private static final int MAX_INITIAL_PERCENT = 2;
+    private static final int MAX_INITIAL_PERCENT = 5;
     private static final int MAX_CONFIRMATION_PERCENT = 10;
     private static final long CONFIRMATION_WINDOW_MS = 6000L;
 

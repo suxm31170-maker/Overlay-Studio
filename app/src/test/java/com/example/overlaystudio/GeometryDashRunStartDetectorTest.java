@@ -27,13 +27,13 @@ public class GeometryDashRunStartDetectorTest {
     }
 
     @Test
-    public void allowsSmallInitialProgressWhenFirstOcrReadingMissesZero() {
+    public void allowsInitialProgressUpToFivePercentWhenOcrStartsLate() {
         GeometryDashRunStartDetector detector = new GeometryDashRunStartDetector();
 
-        assertEquals(0L, detector.observe(2, 2000L));
-        assertEquals(2000L, detector.observe(4, 2400L));
+        assertEquals(0L, detector.observe(4, 2000L));
+        assertEquals(2000L, detector.observe(5, 2400L));
         assertTrue(detector.hasStarted());
-        assertEquals(2, detector.getStartPercent());
+        assertEquals(4, detector.getStartPercent());
     }
 
     @Test

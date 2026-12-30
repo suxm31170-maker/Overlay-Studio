@@ -24,7 +24,7 @@ public final class GeometryDashRhythmBarView extends View {
     private static final float LOOKAHEAD_SECONDS = 6.0f;
     private static final long TIMELINE_LOOKAHEAD_MS = 6000L;
 
-    private static final int BACKGROUND = 0xD9161E2B;
+    private static final int BACKGROUND = 0x99161E2B;
     private static final int BORDER = 0x9952627A;
     private static final int TRACK = 0xFF9BAAC0;
     private static final int HIT_LINE = 0xFFFFD166;
