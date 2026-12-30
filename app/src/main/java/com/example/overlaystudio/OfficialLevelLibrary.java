@@ -122,7 +122,7 @@ public final class OfficialLevelLibrary {
     public static final int LITE_CLASSIC_LEVEL_COUNT = 21;
     private static final String CACHE_NAME = "official_level_data.json.gz";
     // Bump whenever object classification or cue extraction changes.
-    private static final int CACHE_FORMAT_VERSION = 4;
+    private static final int CACHE_FORMAT_VERSION = 5;
     // The official 13-character prefix restored before URL-safe Base64/GZIP decoding.
     private static final String OFFICIAL_PREFIX = "H4sIAAAAAAAAC";
     private static final int MAX_PLIST_BYTES = 80 * 1024 * 1024;

@@ -19,8 +19,8 @@ import static org.junit.Assert.assertTrue;
 public class OfficialLevelLibraryTest {
     @Test
     public void objectCatalogueChangesInvalidateOlderMapCaches() {
-        assertTrue(OfficialLevelLibrary.isSupportedCacheFormat(4));
-        org.junit.Assert.assertFalse(OfficialLevelLibrary.isSupportedCacheFormat(3));
+        assertTrue(OfficialLevelLibrary.isSupportedCacheFormat(5));
+        org.junit.Assert.assertFalse(OfficialLevelLibrary.isSupportedCacheFormat(4));
     }
 
     @Test

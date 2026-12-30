@@ -65,4 +65,16 @@ public class GeometryDashObjectCatalogTest {
         assertFalse(GeometryDashObjectCatalog.isKnown(999999));
         assertTrue(GeometryDashObjectCatalog.knownObjectCount() >= 50);
     }
+
+    @Test
+    public void blackHazardVariantsKeepTheirIntendedClassification() {
+        for (int id : new int[]{1716, 1717, 1718, 1725, 1726}) {
+            assertEquals("SPIKE", GeometryDashObjectCatalog.classify(id).category);
+            assertTrue(GeometryDashObjectCatalog.classify(id).guideRelevant);
+        }
+        for (int id : new int[]{1728, 1729}) {
+            assertEquals("SAW", GeometryDashObjectCatalog.classify(id).category);
+            assertTrue(GeometryDashObjectCatalog.classify(id).guideRelevant);
+        }
+    }
 }

@@ -81,9 +81,9 @@ public final class GeometryDashObjectCatalog {
         // These ground/pit sprites are not spike-shaped jump cues.
         add(objects, "PIT_MARKER", "Pit/ground marker (not a spike cue)", "NONE", false,
                 9, 61, 719, 721, 768, 990, 992,
-                1711, 1712, 1713, 1714, 1715, 1716, 1717, 1718,
-                1719, 1720, 1721, 1722, 1723, 1724, 1725, 1726,
-                1728, 1729, 1730, 1731, 1732, 1733);
+                1711, 1712, 1713, 1714, 1715,
+                1719, 1720, 1721, 1722, 1723, 1724,
+                1730, 1731, 1732, 1733);
 
         add(objects, "SOLID", "Solid platform/block", "NONE", false,
                 1, 2, 3, 4, 6, 7, 40, 62, 63, 64, 65, 66, 68, 69, 70,
