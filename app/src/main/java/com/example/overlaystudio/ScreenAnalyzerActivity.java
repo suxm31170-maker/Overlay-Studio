@@ -102,8 +102,7 @@ public class ScreenAnalyzerActivity extends Activity {
                                 .apply();
                         notifyOverlayProfileChanged();
                         if (ScreenCaptureService.PROFILE_GEOMETRY_DASH.equals(selectedProfile)
-                                && getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-                                .getBoolean("active", false)) {
+                                && ScreenCaptureService.isCaptureRunning()) {
                             startOverlayServiceIfAllowed();
                         }
                     }
@@ -284,7 +283,8 @@ public class ScreenAnalyzerActivity extends Activity {
             return;
         }
 
-        boolean captureActive = preferences.getBoolean("active", false);
+        boolean captureActive = ScreenCaptureService.isCaptureRunning();
+        preferences.edit().putBoolean("active", captureActive).apply();
         if (captureActive) {
             startOverlayServiceIfAllowed();
             updateStatus("Screen sharing is already active. Open Geometry Dash Lite manually.");
@@ -344,13 +344,15 @@ public class ScreenAnalyzerActivity extends Activity {
     private void waitForCaptureAndShowOverlay(int attempt) {
         android.content.SharedPreferences preferences =
                 getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-        if (preferences.getBoolean("active", false)) {
+        if (ScreenCaptureService.isCaptureRunning()) {
+            preferences.edit().putBoolean("active", true).apply();
             startOverlayServiceIfAllowed();
             updateStatus("Screen analysis active. Open Geometry Dash Lite manually.");
             return;
         }
 
         if (attempt >= 30) {
+            preferences.edit().putBoolean("active", false).apply();
             updateStatus("Screen capture did not become active. Try starting screen sharing again.");
             return;
         }
@@ -388,7 +390,7 @@ public class ScreenAnalyzerActivity extends Activity {
                 getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         if (!ScreenCaptureService.PROFILE_GEOMETRY_DASH.equals(selectedProfile)
                 || !levelPatternsReady
-                || !capturePreferences.getBoolean("active", false)) {
+                || !ScreenCaptureService.isCaptureRunning()) {
             return;
         }
         if (!Settings.canDrawOverlays(this)) {
@@ -435,7 +437,8 @@ public class ScreenAnalyzerActivity extends Activity {
             updateStatus("Actual obstacle maps are ready for all " + count
                     + " classic Lite levels. Spike cues follow the live player position.");
         }
-        if (preferences.getBoolean("active", false)) {
+        if (ScreenCaptureService.isCaptureRunning()) {
+            preferences.edit().putBoolean("active", true).apply();
             startOverlayServiceIfAllowed();
         }
     }

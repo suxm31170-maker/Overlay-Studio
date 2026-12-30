@@ -188,9 +188,7 @@ public class OverlayService extends Service {
                 screenAnalysisText.setText(status);
             }
 
-            boolean captureActive = getSharedPreferences(
-                    "overlay_studio_screen_capture", MODE_PRIVATE)
-                    .getBoolean("active", false);
+            boolean captureActive = ScreenCaptureService.isCaptureRunning();
             if (!captureActive) {
                 hideGeometryDashRhythmBar(false);
             } else if (geometryDashRhythmBarView == null) {
@@ -563,7 +561,7 @@ public class OverlayService extends Service {
                 ScreenCaptureService.PROFILE_GEOMETRY_DASH);
         boolean visible = getSharedPreferences(RHYTHM_PREFS, MODE_PRIVATE)
                 .getBoolean("visible", true);
-        boolean captureActive = preferences.getBoolean("active", false);
+        boolean captureActive = ScreenCaptureService.isCaptureRunning();
 
         if (!ScreenCaptureService.PROFILE_GEOMETRY_DASH.equals(selectedProfile)
                 || !captureActive) {
@@ -854,7 +852,7 @@ public class OverlayService extends Service {
 
         android.content.SharedPreferences preferences =
                 getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE);
-        if (!preferences.getBoolean("active", false)) {
+        if (!ScreenCaptureService.isCaptureRunning()) {
             hideGeometryDashRhythmBar(false);
             return;
         }

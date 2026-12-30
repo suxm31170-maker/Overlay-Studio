@@ -57,6 +57,14 @@ public class ScreenCaptureService extends Service {
     private static final int PERCENTAGE_OCR_MAX_WIDTH = 1280;
     private static final long DEFAULT_FRAME_INTERVAL_MS = 250L;
 
+    // Shared with the Activity and OverlayService. Unlike SharedPreferences, this
+    // resets automatically if Android kills the app process.
+    private static volatile boolean captureRunning;
+
+    public static boolean isCaptureRunning() {
+        return captureRunning;
+    }
+
     private MediaProjection projection;
     private MediaProjection.Callback projectionCallback;
     private VirtualDisplay virtualDisplay;
@@ -115,7 +123,11 @@ public class ScreenCaptureService extends Service {
             return START_NOT_STICKY;
         }
 
-        if (projection != null) return START_NOT_STICKY;
+        if (projection != null) {
+            captureRunning = !resourcesReleased && virtualDisplay != null && imageReader != null;
+            return START_NOT_STICKY;
+        }
+        captureRunning = false;
         if (intent == null) {
             stopSelf();
             return START_NOT_STICKY;
@@ -192,6 +204,10 @@ public class ScreenCaptureService extends Service {
             displayManager.registerDisplayListener(displayListener, frameHandler);
 
             refreshCaptureSurface();
+            if (virtualDisplay == null || imageReader == null) {
+                throw new IllegalStateException("Android did not create the screen capture display.");
+            }
+            captureRunning = true;
             publishStatus("Capturing locally: " + profile + " • waiting for first frame");
         } catch (Exception error) {
             publishStatus("Screen analysis failed to start.");
@@ -779,6 +795,7 @@ public class ScreenCaptureService extends Service {
     }
 
     private void stopCapture(boolean stopProjection) {
+        captureRunning = false;
         if (resourcesReleased) return;
         resourcesReleased = true;
         latestProgressPercent = -1f;

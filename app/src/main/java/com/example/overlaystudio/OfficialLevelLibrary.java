@@ -6,6 +6,7 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.content.res.AssetManager;
+import android.os.Looper;
 
 import com.dd.plist.NSDictionary;
 import com.dd.plist.NSObject;
@@ -63,7 +64,14 @@ public final class OfficialLevelLibrary {
     private static CachedLevelData getCachedLevelData(Context context, int levelId) {
         if (context == null || levelId < 1 || levelId > LEVEL_NAMES.length) return null;
         File cacheFile = new File(context.getApplicationContext().getFilesDir(), CACHE_NAME);
-        if (!cacheFile.isFile()) return null;
+        if (!cacheFile.isFile()) {
+            synchronized (LEVEL_DATA_CACHE_LOCK) {
+                levelDataCache = Collections.emptyMap();
+                levelDataCacheLastModified = Long.MIN_VALUE;
+                levelDataCacheLength = Long.MIN_VALUE;
+            }
+            return null;
+        }
 
         long lastModified = cacheFile.lastModified();
         long length = cacheFile.length();
@@ -973,6 +981,11 @@ public final class OfficialLevelLibrary {
             temporary.delete();
             throw new IOException("Could not save the imported level cache.");
         }
+        synchronized (LEVEL_DATA_CACHE_LOCK) {
+            levelDataCache = Collections.emptyMap();
+            levelDataCacheLastModified = Long.MIN_VALUE;
+            levelDataCacheLength = Long.MIN_VALUE;
+        }
     }
 
 
@@ -983,6 +996,7 @@ public final class OfficialLevelLibrary {
     public static JSONArray getLevelEventSequence(Context context, int levelId) {
         CachedLevelData cached = getCachedLevelData(context, levelId);
         if (cached != null) return cached.events;
+        if (Looper.myLooper() == Looper.getMainLooper()) return new JSONArray();
 
         File cacheFile = new File(context.getFilesDir(), CACHE_NAME);
         if (!cacheFile.isFile()) return new JSONArray();
@@ -1014,6 +1028,7 @@ public final class OfficialLevelLibrary {
         if (context == null || levelId < 1 || levelId > LEVEL_NAMES.length) return null;
         CachedLevelData cached = getCachedLevelData(context, levelId);
         if (cached != null) return cached.bounds.clone();
+        if (Looper.myLooper() == Looper.getMainLooper()) return null;
         File cacheFile = new File(context.getFilesDir(), CACHE_NAME);
         if (!cacheFile.isFile()) return null;
 
