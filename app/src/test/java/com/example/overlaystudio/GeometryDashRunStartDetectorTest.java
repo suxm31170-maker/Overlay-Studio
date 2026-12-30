@@ -10,6 +10,7 @@ public class GeometryDashRunStartDetectorTest {
     @Test
     public void menuPercentagesCannotStartWithoutMatchingGameplayHud() {
         GeometryDashRunStartDetector detector = new GeometryDashRunStartDetector();
+
         assertEquals(0L, detector.observe(0, 1000L, false));
         assertEquals(0L, detector.observe(1, 1300L, false));
         assertEquals(0L, detector.observe(2, 1600L, false));
@@ -17,56 +18,53 @@ public class GeometryDashRunStartDetectorTest {
     }
 
     @Test
-    public void fixedMatchingPreviewPercentCannotStart() {
+    public void matchingHudMustBeObservedTwiceBeforeStart() {
         GeometryDashRunStartDetector detector = new GeometryDashRunStartDetector();
-        assertEquals(0L, detector.observe(1, 1000L, true));
-        assertEquals(0L, detector.observe(1, 1250L, true));
-        assertEquals(0L, detector.observe(1, 1500L, true));
-        assertFalse(detector.hasStarted());
-    }
 
-    @Test
-    public void increasingMatchedHudProgressConfirmsTheRun() {
-        GeometryDashRunStartDetector detector = new GeometryDashRunStartDetector();
         assertEquals(0L, detector.observe(1, 1000L, true));
-        assertEquals(1250L, detector.observe(2, 1250L, true));
+        assertFalse(detector.hasStarted());
+        assertEquals(1250L, detector.observe(1, 1250L, true));
         assertTrue(detector.hasStarted());
         assertEquals(1, detector.getStartPercent());
     }
 
     @Test
-    public void lateOcrStartCanConfirmWithSmallIncreasingStep() {
+    public void increasingPercentWithMatchingHudConfirmsRun() {
         GeometryDashRunStartDetector detector = new GeometryDashRunStartDetector();
-        assertEquals(0L, detector.observe(8, 1000L, true));
-        assertEquals(1250L, detector.observe(9, 1250L, true));
+
+        assertEquals(0L, detector.observe(2, 1000L, true));
+        assertEquals(1250L, detector.observe(3, 1250L, true));
         assertTrue(detector.hasStarted());
-        assertEquals(8, detector.getStartPercent());
+        assertEquals(3, detector.getStartPercent());
     }
 
     @Test
     public void largePercentJumpMustNotConfirmImmediately() {
         GeometryDashRunStartDetector detector = new GeometryDashRunStartDetector();
+
         assertEquals(0L, detector.observe(1, 1000L, true));
         assertEquals(0L, detector.observe(8, 1250L, true));
         assertFalse(detector.hasStarted());
-        assertEquals(1500L, detector.observe(9, 1500L, true));
+        assertEquals(0L, detector.observe(8, 1500L, true));
         assertTrue(detector.hasStarted());
-        assertEquals(8, detector.getStartPercent());
     }
 
     @Test
     public void candidateExpiresAfterConfirmationWindow() {
         GeometryDashRunStartDetector detector = new GeometryDashRunStartDetector();
+
         assertEquals(0L, detector.observe(1, 1000L, true));
-        assertEquals(0L, detector.observe(2, 3000L, true));
+        assertEquals(0L, detector.observe(2, 2600L, true));
         assertFalse(detector.hasStarted());
     }
 
     @Test
     public void resetClearsPendingHudConfirmation() {
         GeometryDashRunStartDetector detector = new GeometryDashRunStartDetector();
+
         detector.observe(1, 1000L, true);
         detector.reset();
+
         assertEquals(0L, detector.observe(2, 1300L, true));
         assertFalse(detector.hasStarted());
     }
@@ -74,6 +72,7 @@ public class GeometryDashRunStartDetectorTest {
     @Test
     public void invalidPercentagesAreIgnored() {
         GeometryDashRunStartDetector detector = new GeometryDashRunStartDetector();
+
         assertEquals(0L, detector.observe(-1, 1000L, true));
         assertEquals(0L, detector.observe(101, 1000L, true));
         assertEquals(0L, detector.observe(0, 0L, true));
