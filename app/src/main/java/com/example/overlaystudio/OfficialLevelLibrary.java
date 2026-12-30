@@ -39,6 +39,45 @@ import java.util.zip.ZipFile;
 public final class OfficialLevelLibrary {
     private OfficialLevelLibrary() { }
 
+    /*
+     * Level-map validation runs on ScreenAnalyzerActivity's importer thread.
+     * Keep only the guide events and bounds after that pass so OverlayService
+     * never has to decompress and parse the complete multi-level cache on its
+     * main thread when screen sharing starts.
+     */
+    private static final Object LEVEL_DATA_CACHE_LOCK = new Object();
+    private static Map<Integer, CachedLevelData> levelDataCache = Collections.emptyMap();
+    private static long levelDataCacheLastModified = Long.MIN_VALUE;
+    private static long levelDataCacheLength = Long.MIN_VALUE;
+
+    private static final class CachedLevelData {
+        final JSONArray events;
+        final float[] bounds;
+
+        CachedLevelData(JSONArray events, float minimumX, float maximumX) {
+            this.events = events;
+            this.bounds = new float[]{minimumX, maximumX};
+        }
+    }
+
+    private static CachedLevelData getCachedLevelData(Context context, int levelId) {
+        if (context == null || levelId < 1 || levelId > LEVEL_NAMES.length) return null;
+        File cacheFile = new File(context.getApplicationContext().getFilesDir(), CACHE_NAME);
+        if (!cacheFile.isFile()) return null;
+
+        long lastModified = cacheFile.lastModified();
+        long length = cacheFile.length();
+        synchronized (LEVEL_DATA_CACHE_LOCK) {
+            if (lastModified != levelDataCacheLastModified
+                    || length != levelDataCacheLength) {
+                levelDataCache = Collections.emptyMap();
+                levelDataCacheLastModified = lastModified;
+                levelDataCacheLength = length;
+            }
+            return levelDataCache.get(levelId);
+        }
+    }
+
     /** Returns the 22 official classic level names in their built-in order. */
     public static String[] getClassicLevelNames() {
         return LEVEL_NAMES.clone();
@@ -942,6 +981,9 @@ public final class OfficialLevelLibrary {
      * Empty result means the level is not imported or its cache is unreadable.
      */
     public static JSONArray getLevelEventSequence(Context context, int levelId) {
+        CachedLevelData cached = getCachedLevelData(context, levelId);
+        if (cached != null) return cached.events;
+
         File cacheFile = new File(context.getFilesDir(), CACHE_NAME);
         if (!cacheFile.isFile()) return new JSONArray();
 
@@ -970,6 +1012,8 @@ public final class OfficialLevelLibrary {
      */
     public static float[] getLevelXBounds(Context context, int levelId) {
         if (context == null || levelId < 1 || levelId > LEVEL_NAMES.length) return null;
+        CachedLevelData cached = getCachedLevelData(context, levelId);
+        if (cached != null) return cached.bounds.clone();
         File cacheFile = new File(context.getFilesDir(), CACHE_NAME);
         if (!cacheFile.isFile()) return null;
 
@@ -1043,6 +1087,9 @@ public final class OfficialLevelLibrary {
         File cacheFile = new File(context.getFilesDir(), CACHE_NAME);
         if (!cacheFile.isFile()) return false;
 
+        long sourceLastModified = cacheFile.lastModified();
+        long sourceLength = cacheFile.length();
+        Map<Integer, CachedLevelData> validatedLevelData = new LinkedHashMap<>();
         try (GZIPInputStream gzip = new GZIPInputStream(new FileInputStream(cacheFile))) {
             byte[] bytes = readBounded(gzip, MAX_DECOMPRESSED_LEVEL_BYTES);
             JSONObject cache = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
@@ -1084,10 +1131,24 @@ public final class OfficialLevelLibrary {
                     return false;
                 }
                 found[id] = true;
+                validatedLevelData.put(id, new CachedLevelData(
+                        events, (float) minimumX, (float) maximumX));
             }
 
             for (int id = 1; id <= required; id++) {
                 if (!found[id]) return false;
+            }
+
+            // Publish only if the source file stayed unchanged during validation.
+            // The cache contains only cue events and X bounds, not every raw object.
+            if (cacheFile.isFile()
+                    && cacheFile.lastModified() == sourceLastModified
+                    && cacheFile.length() == sourceLength) {
+                synchronized (LEVEL_DATA_CACHE_LOCK) {
+                    levelDataCache = Collections.unmodifiableMap(validatedLevelData);
+                    levelDataCacheLastModified = sourceLastModified;
+                    levelDataCacheLength = sourceLength;
+                }
             }
             return true;
         } catch (Exception ignored) {
