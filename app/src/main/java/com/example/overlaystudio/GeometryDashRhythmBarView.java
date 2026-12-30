@@ -266,7 +266,7 @@ public final class GeometryDashRhythmBarView extends View {
         timelineDurationMs = timeline.getDurationMs();
         timelineElapsedMs = 0L;
 
-        if (!patternLoaded || timelineDurationMs <= 0L) {
+        if (timelineDurationMs <= 0L) {
             timelineMode = true;
             patternLoaded = false;
             invalidate();
