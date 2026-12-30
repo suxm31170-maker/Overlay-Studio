@@ -88,6 +88,7 @@ public class ScreenCaptureService extends Service {
             new GeometryDashRunStartDetector();
     private int recentSceneMotionSamples;
     private long lastSceneMotionAt;
+    private long lastSceneMotionPersistedAt;
     private String latestScrollSummary = "scroll tracking: waiting for frames";
     private float latestProgressPercent = -1f;
     private long latestProgressUpdatedAt;
@@ -347,10 +348,7 @@ public class ScreenCaptureService extends Service {
                         recentSceneMotionSamples = 0;
                     }
                     recentSceneMotionSamples = Math.min(8, recentSceneMotionSamples + 1);
-                    lastSceneMotionAt = now;
-                    getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE).edit()
-                            .putLong("geometry_dash_last_scene_motion_at", now)
-                            .apply();
+                    publishSceneMotionAt(now, now);
                 } else if (lastSceneMotionAt <= 0L || now - lastSceneMotionAt > 700L) {
                     recentSceneMotionSamples = 0;
                 }
@@ -364,6 +362,7 @@ public class ScreenCaptureService extends Service {
                     // A static false-positive bar must not suppress OCR fallback.
                     latestVisualProgressPercent = progressBar.progressPercent;
                     latestVisualProgressAt = now;
+                    publishSceneMotionAt(now, now);
                 }
                 updateProgressEstimate(now);
                 maybeReadDisplayedPercentage(image, now);
@@ -553,6 +552,10 @@ public class ScreenCaptureService extends Service {
                         updateRhythmPosition(acceptedAt, stablePercent);
                     }
 
+                    if (runStartDetector.hasStarted()
+                            && (stablePercent > previousStablePercent || confirmedRestart)) {
+                        publishSceneMotionAt(acceptedAt, now);
+                    }
                     latestNumericProgressPercent = stablePercent;
                     latestNumericProgressAt = progressStabilizer.getLastAcceptedAt();
                 }
@@ -702,6 +705,21 @@ public class ScreenCaptureService extends Service {
                 && bounds[1] > bounds[0];
     }
 
+    private void publishSceneMotionAt(long motionAtMs, long nowMs) {
+        if (motionAtMs > lastSceneMotionAt) {
+            lastSceneMotionAt = motionAtMs;
+        }
+        if (lastSceneMotionPersistedAt > 0L
+                && nowMs >= lastSceneMotionPersistedAt
+                && nowMs - lastSceneMotionPersistedAt < 250L) {
+            return;
+        }
+        lastSceneMotionPersistedAt = nowMs;
+        getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE).edit()
+                .putLong("geometry_dash_last_scene_motion_at", lastSceneMotionAt)
+                .apply();
+    }
+
     private void startRhythmTimeline(long detectedAtMs, boolean restart) {
         if (detectedAtMs <= 0L || (!restart && timelineRunStartAt > 0L)) return;
 
@@ -726,6 +744,7 @@ public class ScreenCaptureService extends Service {
         scrollTracker.reset();
         recentSceneMotionSamples = 0;
         lastSceneMotionAt = 0L;
+        lastSceneMotionPersistedAt = 0L;
         cachedPositionLevelId = -1;
         cachedPositionBounds = null;
         previousPositionSampleX = Float.NaN;
@@ -746,6 +765,7 @@ public class ScreenCaptureService extends Service {
                 .putLong("geometry_dash_timeline_start_at", 0L)
                 .putLong("geometry_dash_last_scene_motion_at", 0L)
                 .apply();
+        lastSceneMotionPersistedAt = 0L;
     }
 
     private void updateProgressEstimate(long now) {
