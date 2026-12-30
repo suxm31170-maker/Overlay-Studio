@@ -38,6 +38,6 @@ public final class GeometryDashCueModeTracker {
     }
 
     public String getManualModeLabel() {
-        return manualModeLabel.isEmpty() ? "UNKNOWN MODE" : manualModeLabel;
+        return manualModeLabel;
     }
 }
