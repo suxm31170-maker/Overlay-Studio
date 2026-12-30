@@ -638,7 +638,7 @@ public class OverlayService extends Service {
         int defaultX = dp(12);
         // Keep the cue lane below the top HUD / OCR scan bands so it cannot
         // cover the progress display or contaminate its own screen analysis.
-        int maximumY = Math.max(0, screenHeight - dp(38));
+        int maximumY = Math.max(0, screenHeight - dp(48));
         int defaultY = Math.min(maximumY,
                 Math.max(dp(80), Math.round(screenHeight * 0.22f)));
         android.content.SharedPreferences positionPreferences =
@@ -647,7 +647,7 @@ public class OverlayService extends Service {
         int barWidth = Math.min(dp(460), Math.max(dp(220), screenWidth - dp(24)));
         rhythmFloatingParams = new LayoutParams(
                 barWidth,
-                dp(38),
+                dp(48),
                 LayoutParams.TYPE_APPLICATION_OVERLAY,
                 LayoutParams.FLAG_NOT_FOCUSABLE | LayoutParams.FLAG_LAYOUT_IN_SCREEN
                         | LayoutParams.FLAG_NOT_TOUCHABLE,
@@ -844,7 +844,7 @@ public class OverlayService extends Service {
                             int viewWidth = rhythmFloatingView.getWidth() > 0
                                     ? rhythmFloatingView.getWidth() : dp(320);
                             int viewHeight = rhythmFloatingView.getHeight() > 0
-                                    ? rhythmFloatingView.getHeight() : dp(38);
+                                    ? rhythmFloatingView.getHeight() : dp(48);
                             rhythmFloatingParams.x = Math.max(0, Math.min(
                                     Math.max(0, width - viewWidth),
                                     initialX + Math.round(dx)));
@@ -1197,7 +1197,7 @@ public class OverlayService extends Service {
         int viewWidth = rhythmFloatingView.getWidth() > 0
                 ? rhythmFloatingView.getWidth() : dp(320);
         int viewHeight = rhythmFloatingView.getHeight() > 0
-                ? rhythmFloatingView.getHeight() : dp(38);
+                ? rhythmFloatingView.getHeight() : dp(48);
         rhythmFloatingParams.x = Math.max(0, Math.min(
                 Math.max(0, width - viewWidth), rhythmFloatingParams.x));
         rhythmFloatingParams.y = Math.max(0, Math.min(

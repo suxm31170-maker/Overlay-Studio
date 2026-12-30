@@ -10,8 +10,8 @@ android {
         applicationId = "com.example.overlaystudio.preview2"
         minSdk = 26
         targetSdk = 35
-        versionCode = 42
-        versionName = "1.19.9-fixed-lane-position"
+        versionCode = 43
+        versionName = "1.20.0-human-cues"
     }
 
     compileOptions {

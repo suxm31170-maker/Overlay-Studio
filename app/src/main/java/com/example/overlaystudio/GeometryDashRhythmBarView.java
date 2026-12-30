@@ -3,6 +3,8 @@ package com.example.overlaystudio;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.Typeface;
 import android.graphics.RectF;
 import android.view.View;
 
@@ -28,15 +30,23 @@ public final class GeometryDashRhythmBarView extends View {
     private static final int BORDER = 0x9952627A;
     private static final int TRACK = 0xFF9BAAC0;
     private static final int HIT_LINE = 0xFFFFD166;
-    private static final int DOT = 0xFFFFFFFF;
+    private static final int JUMP_CUE = 0xFFFFA05A;
+    private static final int ORB_CUE = 0xFF65D9FF;
+    private static final int HOLD_CUE = 0xFF9BE7A5;
+    private static final int MANUAL_BACKGROUND = 0xDD332F28;
+    private static final int MANUAL_TEXT = 0xFFFFE0A6;
+    private static final int NO_GUIDE_TEXT = 0xFFD4DCE8;
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
+    private final Path cuePath = new Path();
     private final List<GeometryDashTiming.SpikePosition> spikePositions = new ArrayList<>();
     private final List<Float> planTapPositions = new ArrayList<>();
     private final List<HoldInterval> holdIntervals = new ArrayList<>();
     private final List<Long> timelineTapTimesMs = new ArrayList<>();
     private final List<HoldTimeInterval> timelineHoldIntervals = new ArrayList<>();
+    private final List<ManualModeSection> manualModeSections = new ArrayList<>();
+    private String currentManualModeLabel = "";
     private boolean timelineMode;
     private long timelineDurationMs;
     private long timelineElapsedMs;
@@ -59,6 +69,18 @@ public final class GeometryDashRhythmBarView extends View {
         HoldInterval(float startX, float endX) {
             this.startX = startX;
             this.endX = endX;
+        }
+    }
+
+    private static final class ManualModeSection {
+        final float startX;
+        final float endX;
+        final String modeLabel;
+
+        ManualModeSection(float startX, float endX, String modeLabel) {
+            this.startX = startX;
+            this.endX = endX;
+            this.modeLabel = modeLabel;
         }
     }
 
@@ -90,7 +112,10 @@ public final class GeometryDashRhythmBarView extends View {
     private void init() {
         setLayerType(View.LAYER_TYPE_SOFTWARE, null);
         setContentDescription(
-                "Timing bar. White dots mark tap cues. Longer white dashes mark scheduled holds: press when the dash starts at the line and release when it ends.");
+                "Geometry Dash guide. Orange triangle means jump when it reaches the yellow line. "
+                        + "Blue diamond means tap an orb when it reaches the yellow line. "
+                        + "Green bar means hold from its start to its end. "
+                        + "During a manual-mode notice, ignore cues and play the game yourself.");
     }
 
     /** Loads tap points and explicit press-to-release intervals from the level cue sequence. */
@@ -100,6 +125,8 @@ public final class GeometryDashRhythmBarView extends View {
         holdIntervals.clear();
         timelineTapTimesMs.clear();
         timelineHoldIntervals.clear();
+        manualModeSections.clear();
+        currentManualModeLabel = "";
         timelineDurationMs = 0L;
         timelineElapsedMs = 0L;
         patternLoaded = false;
@@ -112,14 +139,48 @@ public final class GeometryDashRhythmBarView extends View {
             return;
         }
 
+        GeometryDashCueModeTracker modeTracker = new GeometryDashCueModeTracker();
+        float manualStartX = Float.NaN;
+        String manualLabel = "";
+
         for (int i = 0; i < events.length(); i++) {
             JSONObject event = events.optJSONObject(i);
             if (event == null) continue;
 
+            String action = event.optString("action", "");
+            double eventX = event.optDouble("x", Double.NaN);
+            boolean wasCubeMode = modeTracker.isCubeMode();
+            if (modeTracker.observePortalAction(action)) {
+                boolean isCubeMode = modeTracker.isCubeMode();
+                if (wasCubeMode && !isCubeMode && Double.isFinite(eventX)) {
+                    manualStartX = (float) eventX;
+                    manualLabel = modeTracker.getManualModeLabel();
+                } else if (!wasCubeMode && isCubeMode && Double.isFinite(eventX)) {
+                    if (Float.isFinite(manualStartX) && eventX > manualStartX) {
+                        manualModeSections.add(new ManualModeSection(
+                                manualStartX, (float) eventX, manualLabel));
+                    }
+                    manualStartX = Float.NaN;
+                    manualLabel = "";
+                } else if (!isCubeMode && Double.isFinite(eventX)
+                        && !manualLabel.equals(modeTracker.getManualModeLabel())) {
+                    if (Float.isFinite(manualStartX) && eventX > manualStartX) {
+                        manualModeSections.add(new ManualModeSection(
+                                manualStartX, (float) eventX, manualLabel));
+                    }
+                    manualStartX = (float) eventX;
+                    manualLabel = modeTracker.getManualModeLabel();
+                }
+                continue;
+            }
+
+            // This guide only gives actionable cues in cube mode. Ship, ball,
+            // wave, UFO, and unclassified mode sections are explicitly manual.
+            if (!modeTracker.isCubeMode()) continue;
+
             // A hold cue must contain both boundaries. The leading edge tells
             // the player when to press; the trailing edge tells them when to release.
-            String cueType = event.optString(
-                    "cueType", event.optString("action", ""));
+            String cueType = event.optString("cueType", action);
             if ("TAP".equalsIgnoreCase(cueType)) {
                 double x = event.optDouble("x", Double.NaN);
                 if (Double.isFinite(x) && x >= minimumX && x <= maximumX) {
@@ -159,6 +220,11 @@ public final class GeometryDashRhythmBarView extends View {
             }
         }
 
+        if (Float.isFinite(manualStartX) && maximumX > manualStartX) {
+            manualModeSections.add(new ManualModeSection(
+                    manualStartX, maximumX, manualLabel));
+        }
+
         List<GeometryDashTiming.SpikePosition> groupedSpikes =
                 GeometryDashTiming.collapseSpikeClustersByLane(spikePositions);
         spikePositions.clear();
@@ -170,10 +236,11 @@ public final class GeometryDashRhythmBarView extends View {
         Collections.sort(planTapPositions, Comparator.naturalOrder());
         levelStartX = minimumX;
         levelEndX = maximumX;
-        // Show the opening cues immediately. Waiting for the first OCR percentage
-        // made a valid bundled plan look like an empty rhythm bar at level start.
+        // A valid map with no supported cues must not look like a working guide.
         playerProgressX = minimumX;
-        patternLoaded = true;
+        patternLoaded = !spikePositions.isEmpty() || !planTapPositions.isEmpty()
+                || !holdIntervals.isEmpty() || !manualModeSections.isEmpty();
+        updateCurrentManualModeLabel(minimumX);
         invalidate();
     }
 
@@ -240,6 +307,8 @@ public final class GeometryDashRhythmBarView extends View {
         holdIntervals.clear();
         timelineTapTimesMs.clear();
         timelineHoldIntervals.clear();
+        manualModeSections.clear();
+        currentManualModeLabel = "";
         patternLoaded = false;
         timelineMode = false;
         timelineDurationMs = 0L;
@@ -255,6 +324,8 @@ public final class GeometryDashRhythmBarView extends View {
         holdIntervals.clear();
         timelineTapTimesMs.clear();
         timelineHoldIntervals.clear();
+        manualModeSections.clear();
+        currentManualModeLabel = "";
         patternLoaded = false;
         timelineMode = true;
         timelineElapsedMs = 0L;
@@ -305,7 +376,30 @@ public final class GeometryDashRhythmBarView extends View {
         // Keep a fixed time horizon on screen. A speed portal changes the world
         // distance represented by the bar, not the pixel-per-second scrolling rate.
         worldUnitsPerWidth = speedUnitsPerSecond * LOOKAHEAD_SECONDS;
+        updateCurrentManualModeLabel(playerProgressX);
         invalidate();
+    }
+
+    private void updateCurrentManualModeLabel(float progressX) {
+        String next = "";
+        for (ManualModeSection section : manualModeSections) {
+            if (progressX >= section.startX && progressX < section.endX) {
+                next = section.modeLabel;
+                break;
+            }
+        }
+        if (!next.equals(currentManualModeLabel)) {
+            currentManualModeLabel = next;
+            if (next.isEmpty()) {
+                setContentDescription(
+                        "Geometry Dash guide. Orange triangle means jump when it reaches "
+                                + "the yellow line. Blue diamond means tap an orb at the line. "
+                                + "Green bar means hold until the bar ends.");
+            } else {
+                setContentDescription("Manual " + next
+                        + " section. Ignore the rhythm cues and play this section yourself.");
+            }
+        }
     }
 
     public void clearPlayerProgress() {
@@ -337,19 +431,60 @@ public final class GeometryDashRhythmBarView extends View {
 
         float left = dp(12);
         float right = width - dp(12);
-        float centerY = height * 0.5f;
+        float centerY = height * 0.69f;
         float hitX = width * HIT_LINE_RATIO;
+
+        // Compact key: shape + verb. Every symbol is actionable at the yellow line.
+        drawJumpSymbol(canvas, left + dp(4), dp(11), dp(4.5f));
+        drawLegendText(canvas, "JUMP", left + dp(12), dp(14), JUMP_CUE);
+        drawOrbSymbol(canvas, left + dp(51), dp(11), dp(3.8f));
+        drawLegendText(canvas, "ORB", left + dp(59), dp(14), ORB_CUE);
+        float actionLabelX = left + dp(94);
+        if (!holdIntervals.isEmpty()) {
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(HOLD_CUE);
+            rect.set(left + dp(91), dp(8), left + dp(101), dp(14));
+            canvas.drawRoundRect(rect, dp(2), dp(2), paint);
+            drawLegendText(canvas, "HOLD", left + dp(105), dp(14), HOLD_CUE);
+            actionLabelX = left + dp(145);
+        }
+        drawLegendText(canvas, "ACT AT LINE", actionLabelX, dp(14), Color.WHITE);
 
         paint.setColor(TRACK);
         paint.setStrokeWidth(dp(2));
         canvas.drawLine(left, centerY, right, centerY, paint);
 
-        // The jump marker never changes position or size.
+        // The yellow marker is the exact point where the player acts.
         paint.setColor(HIT_LINE);
         paint.setStrokeWidth(dp(2.5f));
-        canvas.drawLine(hitX, centerY - dp(12), hitX, centerY + dp(12), paint);
+        canvas.drawLine(hitX, centerY - dp(10), hitX, centerY + dp(10), paint);
 
-        if (!patternLoaded) return;
+        if (!currentManualModeLabel.isEmpty()) {
+            rect.set(left, centerY - dp(10), right, centerY + dp(10));
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(MANUAL_BACKGROUND);
+            canvas.drawRoundRect(rect, dp(6), dp(6), paint);
+            paint.setColor(MANUAL_TEXT);
+            paint.setTextSize(dp(9));
+            paint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+            String manualText = "MANUAL " + currentManualModeLabel + "  •  IGNORE CUES";
+            float textWidth = paint.measureText(manualText);
+            float textX = Math.max(left + dp(4), (width - textWidth) * 0.5f);
+            canvas.drawText(manualText, textX, centerY + dp(3), paint);
+            paint.setTypeface(Typeface.DEFAULT);
+            return;
+        }
+
+        if (!patternLoaded) {
+            paint.setColor(NO_GUIDE_TEXT);
+            paint.setTextSize(dp(9));
+            paint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+            canvas.drawText("NO ACTIONABLE CUE DATA",
+                    left + dp(4), centerY + dp(3), paint);
+            paint.setTypeface(Typeface.DEFAULT);
+            return;
+        }
+
         if (timelineMode) {
             drawTimelineCues(canvas, left, right, hitX, centerY);
             return;
@@ -365,10 +500,7 @@ public final class GeometryDashRhythmBarView extends View {
                     || cueScreenX > right + dp(2)) {
                 continue;
             }
-
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(DOT);
-            canvas.drawCircle(cueScreenX, centerY, dp(4.5f), paint);
+            drawOrbSymbol(canvas, cueScreenX, centerY, dp(4.4f));
         }
 
         for (HoldInterval hold : holdIntervals) {
@@ -384,7 +516,6 @@ public final class GeometryDashRhythmBarView extends View {
                 continue;
             }
 
-            // Clip at the lane edges without changing the interval's timing.
             rect.set(
                     Math.max(left, holdStartScreenX),
                     centerY - dp(3.5f),
@@ -392,7 +523,7 @@ public final class GeometryDashRhythmBarView extends View {
                     centerY + dp(3.5f));
             if (rect.width() <= 0f) continue;
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(DOT);
+            paint.setColor(HOLD_CUE);
             canvas.drawRoundRect(rect, dp(3.5f), dp(3.5f), paint);
         }
 
@@ -407,11 +538,39 @@ public final class GeometryDashRhythmBarView extends View {
                     || cueScreenX > right + dp(2)) {
                 continue;
             }
-
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(DOT);
-            canvas.drawCircle(cueScreenX, centerY, dp(4.5f), paint);
+            drawJumpSymbol(canvas, cueScreenX, centerY, dp(5.4f));
         }
+    }
+
+    private void drawLegendText(Canvas canvas, String value,
+                                float x, float baseline, int color) {
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(color);
+        paint.setTextSize(dp(8));
+        paint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+        canvas.drawText(value, x, baseline, paint);
+        paint.setTypeface(Typeface.DEFAULT);
+    }
+
+    private void drawJumpSymbol(Canvas canvas, float x, float y, float size) {
+        cuePath.reset();
+        cuePath.moveTo(x, y - size);
+        cuePath.lineTo(x - size * 0.9f, y + size * 0.75f);
+        cuePath.lineTo(x + size * 0.9f, y + size * 0.75f);
+        cuePath.close();
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(JUMP_CUE);
+        canvas.drawPath(cuePath, paint);
+    }
+
+    private void drawOrbSymbol(Canvas canvas, float x, float y, float size) {
+        canvas.save();
+        canvas.rotate(45f, x, y);
+        rect.set(x - size, y - size, x + size, y + size);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(ORB_CUE);
+        canvas.drawRoundRect(rect, dp(1.5f), dp(1.5f), paint);
+        canvas.restore();
     }
 
     private void drawTimelineCues(Canvas canvas, float left, float right,
@@ -427,9 +586,7 @@ public final class GeometryDashRhythmBarView extends View {
                     cueTime, timelineElapsedMs, hitX, usableWidth,
                     TIMELINE_LOOKAHEAD_MS);
             if (!Float.isFinite(cueX) || cueX < hitX || cueX > right) continue;
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(DOT);
-            canvas.drawCircle(cueX, centerY, dp(4.5f), paint);
+            drawOrbSymbol(canvas, cueX, centerY, dp(4.4f));
         }
 
         for (HoldTimeInterval hold : timelineHoldIntervals) {
@@ -447,7 +604,7 @@ public final class GeometryDashRhythmBarView extends View {
                     Math.min(right, endX), centerY + dp(3.5f));
             if (rect.width() <= 0f) continue;
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(DOT);
+            paint.setColor(HOLD_CUE);
             canvas.drawRoundRect(rect, dp(3.5f), dp(3.5f), paint);
         }
     }
