@@ -54,6 +54,29 @@ public class GeometryDashScrollTrackerTest {
     }
 
     @Test
+    public void animatedOverlayBandAloneDoesNotCountAsGameMovement() {
+        GeometryDashScrollTracker tracker = new GeometryDashScrollTracker();
+        int width = 100;
+        int height = 60;
+        int[] first = pattern(width, height, 0);
+        int[] changedOverlayOnly = first.clone();
+        int[] shifted = pattern(width, height, 5);
+        int overlayBandEnd = (height * 35) / 100;
+
+        for (int y = 0; y < overlayBandEnd; y++) {
+            System.arraycopy(shifted, y * width,
+                    changedOverlayOnly, y * width, width);
+        }
+
+        tracker.observe(first, width, height);
+        GeometryDashScrollTracker.Result result =
+                tracker.observe(changedOverlayOnly, width, height);
+
+        assertFalse(result.reliable);
+        assertEquals(0, tracker.getAccumulatedShiftPixels());
+    }
+
+    @Test
     public void resetClearsAccumulatedMotion() {
         GeometryDashScrollTracker tracker = new GeometryDashScrollTracker();
         tracker.observe(pattern(100, 60, 0), 100, 60);

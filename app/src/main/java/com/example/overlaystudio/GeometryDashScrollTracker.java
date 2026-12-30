@@ -47,8 +47,11 @@ public final class GeometryDashScrollTracker {
         double secondCost = Double.POSITIVE_INFINITY;
         int bestShift = 0;
 
-        int minY = height / 5;
-        int maxY = height - minY;
+        // The rhythm overlay is placed around 22%-31% of screen height.
+        // Exclude that whole upper band so its animated dots cannot become
+        // false "game movement" and keep the lane running while the game pauses.
+        int minY = Math.max(1, (height * 35) / 100);
+        int maxY = Math.max(minY + 1, height - Math.max(1, height / 10));
         int minX = MAX_SHIFT_PIXELS + 2;
         int maxX = width - MAX_SHIFT_PIXELS - 2;
 
