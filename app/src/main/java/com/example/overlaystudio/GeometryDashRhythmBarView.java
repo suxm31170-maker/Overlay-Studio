@@ -45,8 +45,10 @@ public final class GeometryDashRhythmBarView extends View {
     private final List<Float> planTapPositions = new ArrayList<>();
     private final List<HoldInterval> holdIntervals = new ArrayList<>();
     private final List<Long> timelineTapTimesMs = new ArrayList<>();
+    private final List<Long> timelineJumpTimesMs = new ArrayList<>();
     private final List<HoldTimeInterval> timelineHoldIntervals = new ArrayList<>();
     private final List<ManualModeSection> manualModeSections = new ArrayList<>();
+    private final List<ManualModeTimeSection> timelineManualModeSections = new ArrayList<>();
     private String currentManualModeLabel = "";
     private boolean timelineMode;
     private long timelineDurationMs;
@@ -81,6 +83,18 @@ public final class GeometryDashRhythmBarView extends View {
         ManualModeSection(float startX, float endX, String modeLabel) {
             this.startX = startX;
             this.endX = endX;
+            this.modeLabel = modeLabel;
+        }
+    }
+
+    private static final class ManualModeTimeSection {
+        final long startMs;
+        final long endMs;
+        final String modeLabel;
+
+        ManualModeTimeSection(long startMs, long endMs, String modeLabel) {
+            this.startMs = startMs;
+            this.endMs = endMs;
             this.modeLabel = modeLabel;
         }
     }
@@ -125,8 +139,10 @@ public final class GeometryDashRhythmBarView extends View {
         planTapPositions.clear();
         holdIntervals.clear();
         timelineTapTimesMs.clear();
+        timelineJumpTimesMs.clear();
         timelineHoldIntervals.clear();
         manualModeSections.clear();
+        timelineManualModeSections.clear();
         currentManualModeLabel = "";
         setContentDescription(
                 "Geometry Dash guide. Orange triangle means jump at the yellow line. "
@@ -262,7 +278,9 @@ public final class GeometryDashRhythmBarView extends View {
 
         setLevelPattern(events, timeline.getLevelStartX(), timeline.getLevelEndX());
         timelineTapTimesMs.clear();
+        timelineJumpTimesMs.clear();
         timelineHoldIntervals.clear();
+        timelineManualModeSections.clear();
         timelineDurationMs = timeline.getDurationMs();
         timelineElapsedMs = 0L;
 
@@ -284,7 +302,16 @@ public final class GeometryDashRhythmBarView extends View {
         for (GeometryDashTiming.SpikePosition spike : spikePositions) {
             long cueTime = timeline.timeBeforeX(spike.x, jumpLeadMs);
             if (cueTime >= 0L && cueTime <= timelineDurationMs) {
-                timelineTapTimesMs.add(cueTime);
+                timelineJumpTimesMs.add(cueTime);
+            }
+        }
+
+        for (ManualModeSection section : manualModeSections) {
+            long startMs = timeline.timeAtX(section.startX);
+            long endMs = timeline.timeAtX(section.endX);
+            if (startMs >= 0L && endMs > startMs && endMs <= timelineDurationMs) {
+                timelineManualModeSections.add(
+                        new ManualModeTimeSection(startMs, endMs, section.modeLabel));
             }
         }
 
@@ -297,11 +324,15 @@ public final class GeometryDashRhythmBarView extends View {
         }
 
         Collections.sort(timelineTapTimesMs);
+        Collections.sort(timelineJumpTimesMs);
         Collections.sort(timelineHoldIntervals,
                 Comparator.comparingLong(interval -> interval.startMs));
+        Collections.sort(timelineManualModeSections,
+                Comparator.comparingLong(section -> section.startMs));
         timelineMode = true;
         patternLoaded = !timelineTapTimesMs.isEmpty()
-                || !timelineHoldIntervals.isEmpty();
+                || !timelineJumpTimesMs.isEmpty() || !timelineHoldIntervals.isEmpty();
+        updateCurrentManualModeLabelFromTimeline(0L);
         invalidate();
     }
 
@@ -310,8 +341,10 @@ public final class GeometryDashRhythmBarView extends View {
         planTapPositions.clear();
         holdIntervals.clear();
         timelineTapTimesMs.clear();
+        timelineJumpTimesMs.clear();
         timelineHoldIntervals.clear();
         manualModeSections.clear();
+        timelineManualModeSections.clear();
         currentManualModeLabel = "";
         patternLoaded = false;
         timelineMode = false;
@@ -327,8 +360,10 @@ public final class GeometryDashRhythmBarView extends View {
         planTapPositions.clear();
         holdIntervals.clear();
         timelineTapTimesMs.clear();
+        timelineJumpTimesMs.clear();
         timelineHoldIntervals.clear();
         manualModeSections.clear();
+        timelineManualModeSections.clear();
         currentManualModeLabel = "";
         patternLoaded = false;
         timelineMode = true;
@@ -359,7 +394,8 @@ public final class GeometryDashRhythmBarView extends View {
         Collections.sort(timelineTapTimesMs);
         Collections.sort(timelineHoldIntervals,
                 Comparator.comparingLong(interval -> interval.startMs));
-        patternLoaded = !timelineTapTimesMs.isEmpty() || !timelineHoldIntervals.isEmpty();
+        patternLoaded = !timelineTapTimesMs.isEmpty() || !timelineJumpTimesMs.isEmpty()
+                || !timelineHoldIntervals.isEmpty();
         invalidate();
     }
 
@@ -368,6 +404,7 @@ public final class GeometryDashRhythmBarView extends View {
         long next = Math.max(0L, Math.min(timelineDurationMs, elapsedMs));
         if (next == timelineElapsedMs) return;
         timelineElapsedMs = next;
+        updateCurrentManualModeLabelFromTimeline(next);
         invalidate();
     }
 
@@ -384,6 +421,17 @@ public final class GeometryDashRhythmBarView extends View {
         invalidate();
     }
 
+    private void updateCurrentManualModeLabelFromTimeline(long elapsedMs) {
+        String next = "";
+        for (ManualModeTimeSection section : timelineManualModeSections) {
+            if (elapsedMs >= section.startMs && elapsedMs < section.endMs) {
+                next = section.modeLabel;
+                break;
+            }
+        }
+        setCurrentManualModeLabel(next);
+    }
+
     private void updateCurrentManualModeLabel(float progressX) {
         String next = "";
         for (ManualModeSection section : manualModeSections) {
@@ -392,6 +440,10 @@ public final class GeometryDashRhythmBarView extends View {
                 break;
             }
         }
+        setCurrentManualModeLabel(next);
+    }
+
+    private void setCurrentManualModeLabel(String next) {
         if (!next.equals(currentManualModeLabel)) {
             currentManualModeLabel = next;
             if (next.isEmpty()) {
@@ -464,23 +516,7 @@ public final class GeometryDashRhythmBarView extends View {
         canvas.drawLine(hitX, centerY - dp(10), hitX, centerY + dp(10), paint);
 
         if (!currentManualModeLabel.isEmpty()) {
-            rect.set(left, centerY - dp(10), right, centerY + dp(10));
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(MANUAL_BACKGROUND);
-            canvas.drawRoundRect(rect, dp(6), dp(6), paint);
-            paint.setColor(MANUAL_TEXT);
-            paint.setTextSize(dp(9));
-            paint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
-            String manualText = "MANUAL " + currentManualModeLabel + "  •  IGNORE CUES";
-            float availableWidth = Math.max(dp(40), right - left - dp(8));
-            while (paint.measureText(manualText) > availableWidth
-                    && paint.getTextSize() > dp(6)) {
-                paint.setTextSize(paint.getTextSize() - dp(0.5f));
-            }
-            float textWidth = paint.measureText(manualText);
-            float textX = left + Math.max(dp(4), (availableWidth - textWidth) * 0.5f);
-            canvas.drawText(manualText, textX, centerY + dp(3), paint);
-            paint.setTypeface(Typeface.DEFAULT);
+            drawManualModeNotice(canvas, left, right, centerY);
             return;
         }
 
@@ -582,6 +618,26 @@ public final class GeometryDashRhythmBarView extends View {
         canvas.restore();
     }
 
+    private void drawManualModeNotice(Canvas canvas, float left, float right, float centerY) {
+        rect.set(left, centerY - dp(10), right, centerY + dp(10));
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(MANUAL_BACKGROUND);
+        canvas.drawRoundRect(rect, dp(6), dp(6), paint);
+        paint.setColor(MANUAL_TEXT);
+        paint.setTextSize(dp(9));
+        paint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+        String manualText = "MANUAL " + currentManualModeLabel + "  •  IGNORE CUES";
+        float availableWidth = Math.max(dp(40), right - left - dp(8));
+        while (paint.measureText(manualText) > availableWidth
+                && paint.getTextSize() > dp(6)) {
+            paint.setTextSize(paint.getTextSize() - dp(0.5f));
+        }
+        float textWidth = paint.measureText(manualText);
+        float textX = left + Math.max(dp(4), (availableWidth - textWidth) * 0.5f);
+        canvas.drawText(manualText, textX, centerY + dp(3), paint);
+        paint.setTypeface(Typeface.DEFAULT);
+    }
+
     private void drawTimelineCues(Canvas canvas, float left, float right,
                                   float hitX, float centerY) {
         float usableWidth = right - hitX;
@@ -596,6 +652,16 @@ public final class GeometryDashRhythmBarView extends View {
                     TIMELINE_LOOKAHEAD_MS);
             if (!Float.isFinite(cueX) || cueX < hitX || cueX > right) continue;
             drawOrbSymbol(canvas, cueX, centerY, dp(4.4f));
+        }
+
+        for (long cueTime : timelineJumpTimesMs) {
+            if (cueTime < timelineElapsedMs
+                    || cueTime - timelineElapsedMs > TIMELINE_LOOKAHEAD_MS) continue;
+            float cueX = GeometryDashTimelineTrack.cueScreenX(
+                    cueTime, timelineElapsedMs, hitX, usableWidth,
+                    TIMELINE_LOOKAHEAD_MS);
+            if (!Float.isFinite(cueX) || cueX < hitX || cueX > right) continue;
+            drawJumpSymbol(canvas, cueX, centerY, dp(5.4f));
         }
 
         for (HoldTimeInterval hold : timelineHoldIntervals) {
