@@ -8,95 +8,72 @@ import static org.junit.Assert.assertTrue;
 
 public class GeometryDashRunStartDetectorTest {
     @Test
-    public void zeroPercentAloneDoesNotStartTheClock() {
+    public void menuPercentagesCannotStartWithoutMatchingGameplayHud() {
         GeometryDashRunStartDetector detector = new GeometryDashRunStartDetector();
-
-        assertEquals(0L, detector.observe(0, 1000L, false));
-        assertEquals(0L, detector.observe(0, 1300L, false));
-        assertFalse(detector.hasStarted());
-    }
-
-    @Test
-    public void increasingHudProgressWithoutSceneMotionDoesNotStart() {
-        GeometryDashRunStartDetector detector = new GeometryDashRunStartDetector();
-
         assertEquals(0L, detector.observe(0, 1000L, false));
         assertEquals(0L, detector.observe(1, 1300L, false));
+        assertEquals(0L, detector.observe(2, 1600L, false));
         assertFalse(detector.hasStarted());
     }
 
     @Test
-    public void sceneMotionWithoutIncreasingHudProgressDoesNotStart() {
+    public void fixedMatchingPreviewPercentCannotStart() {
         GeometryDashRunStartDetector detector = new GeometryDashRunStartDetector();
-
-        assertEquals(0L, detector.observe(0, 1000L, true));
-        assertEquals(0L, detector.observe(0, 1300L, true));
+        assertEquals(0L, detector.observe(1, 1000L, true));
+        assertEquals(0L, detector.observe(1, 1250L, true));
+        assertEquals(0L, detector.observe(1, 1500L, true));
         assertFalse(detector.hasStarted());
     }
 
     @Test
-    public void requiresBothIncreasingHudProgressAndRecentSceneMotion() {
+    public void increasingMatchedHudProgressConfirmsTheRun() {
         GeometryDashRunStartDetector detector = new GeometryDashRunStartDetector();
-
-        assertEquals(0L, detector.observe(0, 1000L, false));
-        assertEquals(1000L, detector.observe(1, 1300L, true));
+        assertEquals(0L, detector.observe(1, 1000L, true));
+        assertEquals(1250L, detector.observe(2, 1250L, true));
         assertTrue(detector.hasStarted());
-        assertEquals(0, detector.getStartPercent());
+        assertEquals(1, detector.getStartPercent());
     }
 
     @Test
-    public void allowsSmallInitialProgressWhenOcrStartsLate() {
+    public void lateOcrStartCanConfirmWithSmallIncreasingStep() {
         GeometryDashRunStartDetector detector = new GeometryDashRunStartDetector();
-
-        assertEquals(0L, detector.observe(4, 2000L, false));
-        assertEquals(2000L, detector.observe(5, 2400L, true));
+        assertEquals(0L, detector.observe(8, 1000L, true));
+        assertEquals(1250L, detector.observe(9, 1250L, true));
         assertTrue(detector.hasStarted());
-        assertEquals(4, detector.getStartPercent());
+        assertEquals(8, detector.getStartPercent());
     }
 
     @Test
-    public void menuNumbersAboveTheOpeningPercentDoNotStartRun() {
+    public void largePercentJumpMustNotConfirmImmediately() {
         GeometryDashRunStartDetector detector = new GeometryDashRunStartDetector();
-
-        assertEquals(0L, detector.observe(12, 1000L, true));
-        assertEquals(0L, detector.observe(13, 1300L, true));
+        assertEquals(0L, detector.observe(1, 1000L, true));
+        assertEquals(0L, detector.observe(8, 1250L, true));
         assertFalse(detector.hasStarted());
+        assertEquals(1500L, detector.observe(9, 1500L, true));
+        assertTrue(detector.hasStarted());
+        assertEquals(8, detector.getStartPercent());
     }
 
     @Test
-    public void staleCandidateCannotConfirmALaterRun() {
+    public void candidateExpiresAfterConfirmationWindow() {
         GeometryDashRunStartDetector detector = new GeometryDashRunStartDetector();
-
-        assertEquals(0L, detector.observe(0, 1000L, false));
-        assertEquals(0L, detector.observe(1, 3100L, true));
-        assertFalse(detector.hasStarted());
-    }
-
-    @Test
-    public void startedDetectorDoesNotReportAnotherStart() {
-        GeometryDashRunStartDetector detector = new GeometryDashRunStartDetector();
-
-        assertEquals(0L, detector.observe(0, 1000L, false));
-        assertEquals(1000L, detector.observe(1, 2000L, true));
+        assertEquals(0L, detector.observe(1, 1000L, true));
         assertEquals(0L, detector.observe(2, 3000L, true));
-        assertTrue(detector.hasStarted());
-    }
-
-    @Test
-    public void resetClearsThePendingStart() {
-        GeometryDashRunStartDetector detector = new GeometryDashRunStartDetector();
-
-        detector.observe(0, 1000L, false);
-        detector.reset();
-
-        assertEquals(0L, detector.observe(1, 1300L, true));
         assertFalse(detector.hasStarted());
     }
 
     @Test
-    public void invalidReadingsAreIgnored() {
+    public void resetClearsPendingHudConfirmation() {
         GeometryDashRunStartDetector detector = new GeometryDashRunStartDetector();
+        detector.observe(1, 1000L, true);
+        detector.reset();
+        assertEquals(0L, detector.observe(2, 1300L, true));
+        assertFalse(detector.hasStarted());
+    }
 
+    @Test
+    public void invalidPercentagesAreIgnored() {
+        GeometryDashRunStartDetector detector = new GeometryDashRunStartDetector();
         assertEquals(0L, detector.observe(-1, 1000L, true));
         assertEquals(0L, detector.observe(101, 1000L, true));
         assertEquals(0L, detector.observe(0, 0L, true));

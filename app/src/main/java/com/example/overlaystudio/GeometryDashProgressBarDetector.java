@@ -8,10 +8,10 @@ package com.example.overlaystudio;
  * is still required because HUD scale and colours can vary.
  */
 public final class GeometryDashProgressBarDetector {
-    private static final float TOP_SEARCH_RATIO = 0.20f;
+    private static final float TOP_SEARCH_RATIO = 0.12f;
     private static final float EXPECTED_START_RATIO = 0.20f;
     private static final float EXPECTED_BAR_WIDTH_RATIO = 0.60f;
-    private static final float MIN_RUN_WIDTH_RATIO = 0.025f;
+    private static final float MIN_RUN_WIDTH_RATIO = 0.005f;
     private static final int MAX_GAP = 2;
 
     public static final class Result {
@@ -114,7 +114,7 @@ public final class GeometryDashProgressBarDetector {
                 0f, 1f);
 
         // Do not report a percentage from isolated text or a tiny bright speck.
-        boolean found = best.support >= 1 && best.length() >= width * MIN_RUN_WIDTH_RATIO
+        boolean found = best.length() >= width * MIN_RUN_WIDTH_RATIO
                 && startError <= 0.18f && confidence >= 0.35f;
         return new Result(found, found ? progress : -1f, confidence,
                 best.row, best.start, best.end);

@@ -48,6 +48,36 @@ public class GeometryDashProgressBarDetectorTest {
     }
 
     @Test
+    public void detectsTheFirstPercentOfHudProgress() {
+        int width = 320;
+        int height = 180;
+        GeometryDashProgressBarDetector.Result result =
+                GeometryDashProgressBarDetector.detect(
+                        screenWithProgress(width, height, 1), width, height);
+
+        assertTrue(result.found);
+        assertEquals(1f, result.progressPercent, 0.6f);
+    }
+
+    @Test
+    public void ignoresAProgressLikeLineBelowTheHudBand() {
+        int width = 320;
+        int height = 180;
+        int[] pixels = new int[width * height];
+        java.util.Arrays.fill(pixels, 0xFF202020);
+        int start = Math.round(width * 0.20f);
+        for (int y = Math.round(height * 0.30f); y < Math.round(height * 0.30f) + 3; y++) {
+            for (int x = start; x < start + 80; x++) {
+                pixels[y * width + x] = 0xFF35C8F0;
+            }
+        }
+
+        GeometryDashProgressBarDetector.Result result =
+                GeometryDashProgressBarDetector.detect(pixels, width, height);
+        assertFalse(result.found);
+    }
+
+    @Test
     public void detectsCompletedProgressBar() {
         int width = 320;
         int height = 180;

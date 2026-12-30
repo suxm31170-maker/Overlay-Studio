@@ -100,6 +100,8 @@ public class ScreenCaptureService extends Service {
     private long lastPercentageOcrAt;
     private volatile float latestNumericProgressPercent = -1f;
     private volatile long latestNumericProgressAt;
+    private float latestHudBarProgressPercent = -1f;
+    private long latestHudBarAtMs;
     private final GeometryDashProgressStabilizer progressStabilizer =
             new GeometryDashProgressStabilizer();
     private long pendingTimelineRestartAt;
@@ -166,6 +168,8 @@ public class ScreenCaptureService extends Service {
             resetRhythmPositionTracking();
             latestNumericProgressPercent = -1f;
             latestNumericProgressAt = 0L;
+            latestHudBarProgressPercent = -1f;
+            latestHudBarAtMs = 0L;
             latestVisualProgressPercent = -1f;
             latestVisualProgressAt = 0L;
             hasVisualProgressAnchor = false;
@@ -355,14 +359,20 @@ public class ScreenCaptureService extends Service {
 
                 GeometryDashProgressBarDetector.Result progressBar =
                         GeometryDashProgressBarDetector.detect(pixels, sampleWidth, sampleHeight);
-                if (runStartDetector.hasStarted() && progressBar.found
-                        && progressBar.confidence >= 0.55f
-                        && updateRhythmPositionFromVisual(now, progressBar.progressPercent)) {
-                    // Refresh this only when a new, plausible position was accepted.
-                    // A static false-positive bar must not suppress OCR fallback.
-                    latestVisualProgressPercent = progressBar.progressPercent;
-                    latestVisualProgressAt = now;
-                    publishSceneMotionAt(now, now);
+                if (progressBar.found && progressBar.confidence >= 0.35f) {
+                    latestHudBarProgressPercent = progressBar.progressPercent;
+                    latestHudBarAtMs = now;
+                    if (runStartDetector.hasStarted()
+                            && updateRhythmPositionFromVisual(now, progressBar.progressPercent)) {
+                        // Use the visual bar only after its in-level HUD signature
+                        // has been confirmed by matching percentage OCR.
+                        latestVisualProgressPercent = progressBar.progressPercent;
+                        latestVisualProgressAt = now;
+                        publishSceneMotionAt(now, now);
+                    }
+                } else if (latestHudBarAtMs <= 0L || now - latestHudBarAtMs > 650L) {
+                    latestHudBarProgressPercent = -1f;
+                    latestHudBarAtMs = 0L;
                 }
                 updateProgressEstimate(now);
                 maybeReadDisplayedPercentage(image, now);
@@ -498,71 +508,76 @@ public class ScreenCaptureService extends Service {
             if (resourcesReleased) return;
 
             long now = SystemClock.elapsedRealtime();
-            boolean sceneAdvancing = recentSceneMotionSamples >= 2
-                    && lastSceneMotionAt > 0L
-                    && now >= lastSceneMotionAt
-                    && now - lastSceneMotionAt <= 700L;
+            boolean gameplayHudConfirmed = matchesGameplayHud(percent, frameCapturedAt);
+
             if (percent >= 0 && percent <= 100) {
-                int previousStablePercent = latestNumericProgressPercent < 0f
-                        ? -1 : Math.round(latestNumericProgressPercent);
-
-                if (previousStablePercent >= 1 && percent <= 2
-                        && percent < previousStablePercent) {
-                    if (pendingTimelineRestartAt == 0L
-                            || frameCapturedAt - pendingTimelineRestartAt > 1800L) {
-                        pendingTimelineRestartAt = frameCapturedAt;
-                        pendingTimelineRestartPercent = percent;
-                    }
-                } else if (pendingTimelineRestartAt > 0L
-                        && frameCapturedAt - pendingTimelineRestartAt > 1800L) {
-                    pendingTimelineRestartAt = 0L;
-                    pendingTimelineRestartPercent = -1;
-                }
-
-                int stablePercent = progressStabilizer.observe(
-                        percent, frameCapturedAt, PERCENTAGE_OCR_STALE_MS);
-                if (stablePercent >= 0) {
-                    long acceptedAt = progressStabilizer.getLastAcceptedAt();
-                    boolean confirmedRestart = progressStabilizer.wasLastObservationReset();
-                    if ((confirmedRestart || (previousStablePercent >= 0
-                            && stablePercent < previousStablePercent))
-                            && runStartDetector.hasStarted()) {
-                        long restartAt = pendingTimelineRestartAt > 0L
-                                ? pendingTimelineRestartAt : acceptedAt;
-                        int restartPercent = stablePercent;
-                        startRhythmTimeline(restartAt, true);
-                        startRhythmPosition(restartAt, acceptedAt, restartPercent);
-                        pendingTimelineRestartAt = 0L;
-                        pendingTimelineRestartPercent = -1;
-                    } else if (!runStartDetector.hasStarted()) {
-                        // A single HUD reading (especially 0%) is not proof of a run.
-                        // Wait for a second, increasing reading and backdate to the
-                        // first low-percent sample so the confirmation delay is removed.
-                        long detectedRunStartAt =
-                                runStartDetector.observe(stablePercent, acceptedAt, sceneAdvancing);
-                        if (detectedRunStartAt > 0L) {
-                            // The run timestamp backdates confirmation, while the position
-                            // anchor uses the current HUD reading to avoid starting behind.
-                            startRhythmPosition(detectedRunStartAt, acceptedAt, stablePercent);
+                if (!runStartDetector.hasStarted()) {
+                    // The level-list transition can move the scene and contain
+                    // percentages. Neither is enough without a matching HUD bar.
+                    long confirmedAt = runStartDetector.observe(
+                            percent, frameCapturedAt, gameplayHudConfirmed);
+                    if (confirmedAt > 0L) {
+                        progressStabilizer.reset();
+                        int initialPercent = progressStabilizer.observe(
+                                percent, frameCapturedAt, PERCENTAGE_OCR_STALE_MS);
+                        if (initialPercent >= 0) {
+                            long acceptedAt = progressStabilizer.getLastAcceptedAt();
+                            startRhythmPosition(acceptedAt, acceptedAt, initialPercent);
+                            latestNumericProgressPercent = initialPercent;
+                            latestNumericProgressAt = acceptedAt;
+                            publishSceneMotionAt(acceptedAt, now);
                         }
-                    } else if (stablePercent > previousStablePercent) {
-                        // OCR is a second absolute-position source. The position
-                        // updater is monotonic, so a coarser integer reading cannot
-                        // pull the lane backwards over a more precise visual sample.
-                        updateRhythmPosition(acceptedAt, stablePercent);
                     }
+                } else {
+                    int previousStablePercent = latestNumericProgressPercent < 0f
+                            ? -1 : Math.round(latestNumericProgressPercent);
+                    boolean possibleRestart = previousStablePercent >= 1
+                            && percent <= 2 && percent < previousStablePercent;
 
-                    if (runStartDetector.hasStarted()
-                            && (stablePercent > previousStablePercent || confirmedRestart)) {
-                        publishSceneMotionAt(acceptedAt, now);
+                    // Forward movement needs a matching HUD sample. A retry can
+                    // be confirmed by the near-zero percentage even though the
+                    // progress fill itself is temporarily empty.
+                    if (gameplayHudConfirmed || possibleRestart) {
+                        int stablePercent = progressStabilizer.observe(
+                                percent, frameCapturedAt, PERCENTAGE_OCR_STALE_MS);
+                        if (stablePercent >= 0) {
+                            long acceptedAt = progressStabilizer.getLastAcceptedAt();
+                            boolean confirmedRestart = progressStabilizer.wasLastObservationReset();
+                            if (confirmedRestart || (previousStablePercent >= 0
+                                    && stablePercent < previousStablePercent)) {
+                                long restartAt = acceptedAt;
+                                startRhythmTimeline(restartAt, true);
+                                startRhythmPosition(restartAt, acceptedAt, stablePercent);
+                                pendingTimelineRestartAt = 0L;
+                                pendingTimelineRestartPercent = -1;
+                            } else if (stablePercent > previousStablePercent) {
+                                updateRhythmPosition(acceptedAt, stablePercent);
+                            }
+
+                            if (stablePercent > previousStablePercent || confirmedRestart) {
+                                publishSceneMotionAt(acceptedAt, now);
+                            }
+                            latestNumericProgressPercent = stablePercent;
+                            latestNumericProgressAt = progressStabilizer.getLastAcceptedAt();
+                        }
                     }
-                    latestNumericProgressPercent = stablePercent;
-                    latestNumericProgressAt = progressStabilizer.getLastAcceptedAt();
                 }
             }
+
             updateProgressEstimate(now);
             publishMetrics();
         });
+    }
+
+    private boolean matchesGameplayHud(int percent, long capturedAtMs) {
+        if (percent < 0 || percent > 100 || latestHudBarAtMs <= 0L
+                || latestHudBarProgressPercent < 0f) {
+            return false;
+        }
+        long sampleDifference = Math.abs(latestHudBarAtMs - capturedAtMs);
+        if (sampleDifference > 650L) return false;
+        float tolerance = Math.max(4f, Math.min(7f, percent * 0.12f));
+        return Math.abs(latestHudBarProgressPercent - percent) <= tolerance;
     }
 
     private void startRhythmPosition(long frameTimeMs, float progressPercent) {
@@ -752,6 +767,8 @@ public class ScreenCaptureService extends Service {
         previousVisualProgressPercent = Float.NaN;
         previousVisualProgressAt = 0L;
         hasVisualProgressAnchor = false;
+        latestHudBarProgressPercent = -1f;
+        latestHudBarAtMs = 0L;
         latestVisualProgressPercent = -1f;
         latestVisualProgressAt = 0L;
         positionAnchorX = Float.NaN;

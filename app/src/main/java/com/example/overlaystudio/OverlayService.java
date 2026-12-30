@@ -79,6 +79,9 @@ public class OverlayService extends Service {
     private GeometryDashLevelTimeline rhythmTimeline;
     private int rhythmTimelineLevelId = -1;
     private float rhythmTimelineCalibrationScale = Float.NaN;
+    private boolean rhythmUsesInputPlan;
+    private long rhythmInputPlanDurationMs;
+    private float[] rhythmInputPlanBounds;
     private TextView geometryDashRhythmTitle;
     private TextView geometryDashRhythmStatus;
     private Button rhythmToggleButton;
@@ -705,8 +708,27 @@ public class OverlayService extends Service {
 
         rhythmTimelineLevelId = levelId;
         rhythmTimeline = null;
-        // Keep cues attached to the player's measured map position. A fixed
-        // 89-second prediction drifts whenever the actual run speed differs.
+        rhythmUsesInputPlan = false;
+        rhythmInputPlanDurationMs = 0L;
+        rhythmInputPlanBounds = null;
+
+        // Stereo Madness has a bundled reference tap/hold sequence. Use it as
+        // a passive visual schedule so repeated staircase jumps are not lost
+        // by the simplified spike-only object classifier.
+        if (levelId == 1) {
+            JSONArray referencePlan = GeometryDashInputPlan.loadEvents(this, levelId);
+            long planDuration = GeometryDashInputPlan.getPlanDurationMs(this, levelId);
+            if (referencePlan != null && referencePlan.length() > 0 && planDuration > 0L) {
+                rhythmUsesInputPlan = true;
+                rhythmInputPlanDurationMs = planDuration;
+                rhythmInputPlanBounds = levelBounds.clone();
+                geometryDashRhythmBarView.setTimelinePattern(referencePlan, planDuration);
+                return;
+            }
+        }
+
+        // Other levels keep using live map coordinates until their reference
+        // plans are independently checked against the installed Android game.
         geometryDashRhythmBarView.setLevelPattern(
                 events, levelBounds[0], levelBounds[1]);
     }
@@ -909,7 +931,18 @@ public class OverlayService extends Service {
         float progressX = GeometryDashTiming.advanceProgressWhileMoving(
                 anchorX, speed, anchorAt, now, lastSceneMotionAt, 500L);
         if (!Float.isFinite(progressX)) return;
-        geometryDashRhythmBarView.setPlayerProgress(progressX, speed);
+
+        if (rhythmUsesInputPlan && rhythmInputPlanDurationMs > 0L
+                && rhythmInputPlanBounds != null && rhythmInputPlanBounds.length >= 2
+                && rhythmInputPlanBounds[1] > rhythmInputPlanBounds[0]) {
+            float progressFraction = (progressX - rhythmInputPlanBounds[0])
+                    / (rhythmInputPlanBounds[1] - rhythmInputPlanBounds[0]);
+            progressFraction = Math.max(0f, Math.min(1f, progressFraction));
+            long elapsedMs = Math.round(rhythmInputPlanDurationMs * progressFraction);
+            geometryDashRhythmBarView.setTimelineElapsedMs(elapsedMs);
+        } else {
+            geometryDashRhythmBarView.setPlayerProgress(progressX, speed);
+        }
     }
 
     private void saveOverlayPosition() {

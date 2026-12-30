@@ -1,29 +1,26 @@
 package com.example.overlaystudio;
 
 /**
- * Confirms the beginning of a real Geometry Dash run.
- *
- * A low percentage alone can be read from a menu, preview, or transition.
- * The detector therefore requires the HUD percentage to advance AND recent
- * horizontal scene movement before it releases the start timestamp.
+ * Confirms a Geometry Dash run from a matching in-level progress HUD.
+ * General screen motion is intentionally not accepted: menus and level-selection
+ * transitions also animate. The HUD percentage must actually advance.
  */
 public final class GeometryDashRunStartDetector {
-    private static final int MAX_INITIAL_PERCENT = 5;
-    private static final int MAX_CONFIRMATION_PERCENT = 15;
-    private static final long CONFIRMATION_WINDOW_MS = 2000L;
+    private static final int MAX_INITIAL_PERCENT = 15;
+    private static final int MAX_CONFIRMATION_PERCENT = 20;
+    private static final int MAX_START_STEP = 2;
+    private static final long CONFIRMATION_WINDOW_MS = 1800L;
 
     private int candidatePercent = -1;
     private long candidateAtMs;
     private int startPercent = -1;
     private boolean started;
 
-    /**
-     * Returns the timestamp of the first low-percent reading once both
-     * forward HUD progress and recent scene movement are confirmed.
-     */
     public synchronized long observe(int percent, long timestampMs,
-                                     boolean sceneAdvancing) {
-        if (started || percent < 0 || percent > 100 || timestampMs <= 0L) {
+                                     boolean gameplayHudConfirmed) {
+        if (started || percent < 0 || percent > 100 || timestampMs <= 0L) return 0L;
+        if (!gameplayHudConfirmed || percent > MAX_CONFIRMATION_PERCENT) {
+            clearCandidate();
             return 0L;
         }
 
@@ -33,18 +30,18 @@ public final class GeometryDashRunStartDetector {
             return 0L;
         }
 
-        if (percent > MAX_CONFIRMATION_PERCENT) {
-            clearCandidate();
-            return 0L;
-        }
-
-        if (percent > candidatePercent && sceneAdvancing) {
+        // A fixed preview percentage is not a gameplay start. The value must
+        // increase while the separately detected HUD bar matches the OCR text.
+        int delta = percent - candidatePercent;
+        if (delta > 0 && delta <= MAX_START_STEP) {
             started = true;
             startPercent = candidatePercent;
-            return candidateAtMs;
+            return timestampMs;
         }
 
-        if (percent <= MAX_INITIAL_PERCENT && percent < candidatePercent) {
+        // Keep a stable candidate while the game is at 0%, but re-seed after
+        // backwards reads or implausibly large jumps.
+        if (delta < 0 || delta > MAX_START_STEP) {
             setCandidateIfAtStart(percent, timestampMs);
         }
         return 0L;

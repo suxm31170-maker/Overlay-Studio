@@ -51,6 +51,7 @@ public final class GeometryDashRhythmBarView extends View {
     private final List<ManualModeTimeSection> timelineManualModeSections = new ArrayList<>();
     private String currentManualModeLabel = "";
     private boolean timelineMode;
+    private boolean timelineUsesInputPlan;
     private long timelineDurationMs;
     private long timelineElapsedMs;
 
@@ -152,6 +153,7 @@ public final class GeometryDashRhythmBarView extends View {
         timelineElapsedMs = 0L;
         patternLoaded = false;
         timelineMode = false;
+        timelineUsesInputPlan = false;
         playerProgressX = Float.NaN;
 
         if (!Float.isFinite(minimumX) || !Float.isFinite(maximumX)
@@ -277,6 +279,7 @@ public final class GeometryDashRhythmBarView extends View {
         }
 
         setLevelPattern(events, timeline.getLevelStartX(), timeline.getLevelEndX());
+        timelineUsesInputPlan = false;
         timelineTapTimesMs.clear();
         timelineJumpTimesMs.clear();
         timelineHoldIntervals.clear();
@@ -347,6 +350,7 @@ public final class GeometryDashRhythmBarView extends View {
         timelineManualModeSections.clear();
         currentManualModeLabel = "";
         patternLoaded = false;
+        timelineUsesInputPlan = false;
         timelineMode = false;
         timelineDurationMs = 0L;
         timelineElapsedMs = 0L;
@@ -367,6 +371,7 @@ public final class GeometryDashRhythmBarView extends View {
         currentManualModeLabel = "";
         patternLoaded = false;
         timelineMode = true;
+        timelineUsesInputPlan = true;
         timelineElapsedMs = 0L;
         timelineDurationMs = Math.max(0L, durationMs);
 
@@ -394,8 +399,7 @@ public final class GeometryDashRhythmBarView extends View {
         Collections.sort(timelineTapTimesMs);
         Collections.sort(timelineHoldIntervals,
                 Comparator.comparingLong(interval -> interval.startMs));
-        patternLoaded = !timelineTapTimesMs.isEmpty() || !timelineJumpTimesMs.isEmpty()
-                || !timelineHoldIntervals.isEmpty();
+        patternLoaded = !timelineTapTimesMs.isEmpty() || !timelineHoldIntervals.isEmpty();
         invalidate();
     }
 
@@ -490,19 +494,27 @@ public final class GeometryDashRhythmBarView extends View {
         float centerY = height * 0.69f;
         float hitX = width * HIT_LINE_RATIO;
 
-        // Compact key: shape + verb. Every symbol is actionable at the yellow line.
-        drawJumpSymbol(canvas, left + dp(4), dp(11), dp(4.5f));
-        drawLegendText(canvas, "JUMP", left + dp(12), dp(14), JUMP_CUE);
-        drawOrbSymbol(canvas, left + dp(51), dp(11), dp(3.8f));
-        drawLegendText(canvas, "ORB", left + dp(59), dp(14), ORB_CUE);
-        float actionLabelX = left + dp(94);
-        if (!holdIntervals.isEmpty()) {
+        // The bundled Stereo Madness sequence contains tap times, not orb semantics.
+        // Label its orange triangles as TAP rather than incorrectly calling them ORBs.
+        float actionLabelX;
+        if (timelineUsesInputPlan) {
+            drawJumpSymbol(canvas, left + dp(4), dp(11), dp(4.5f));
+            drawLegendText(canvas, "TAP", left + dp(12), dp(14), JUMP_CUE);
+            actionLabelX = left + dp(52);
+        } else {
+            drawJumpSymbol(canvas, left + dp(4), dp(11), dp(4.5f));
+            drawLegendText(canvas, "JUMP", left + dp(12), dp(14), JUMP_CUE);
+            drawOrbSymbol(canvas, left + dp(51), dp(11), dp(3.8f));
+            drawLegendText(canvas, "ORB", left + dp(59), dp(14), ORB_CUE);
+            actionLabelX = left + dp(94);
+        }
+        if (!holdIntervals.isEmpty() || !timelineHoldIntervals.isEmpty()) {
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(HOLD_CUE);
-            rect.set(left + dp(91), dp(8), left + dp(101), dp(14));
+            rect.set(actionLabelX, dp(8), actionLabelX + dp(10), dp(14));
             canvas.drawRoundRect(rect, dp(2), dp(2), paint);
-            drawLegendText(canvas, "HOLD", left + dp(105), dp(14), HOLD_CUE);
-            actionLabelX = left + dp(145);
+            drawLegendText(canvas, "HOLD", actionLabelX + dp(14), dp(14), HOLD_CUE);
+            actionLabelX += dp(55);
         }
         drawLegendText(canvas, "YELLOW = ACT", actionLabelX, dp(14), Color.WHITE);
 
@@ -651,7 +663,11 @@ public final class GeometryDashRhythmBarView extends View {
                     cueTime, timelineElapsedMs, hitX, usableWidth,
                     TIMELINE_LOOKAHEAD_MS);
             if (!Float.isFinite(cueX) || cueX < hitX || cueX > right) continue;
-            drawOrbSymbol(canvas, cueX, centerY, dp(4.4f));
+            if (timelineUsesInputPlan) {
+                drawJumpSymbol(canvas, cueX, centerY, dp(5.4f));
+            } else {
+                drawOrbSymbol(canvas, cueX, centerY, dp(4.4f));
+            }
         }
 
         for (long cueTime : timelineJumpTimesMs) {
