@@ -857,34 +857,27 @@ public class OverlayService extends Service {
             return;
         }
 
-        // The map supplies each hazard's true X coordinate. HUD progress anchors
-        // the player, and the measured level speed advances that anchor smoothly.
+        // The lane uses one monotonic clock from Play detection. Progress OCR is
+        // retained as a fallback for position tracking, but no longer drives the
+        // animation, so missed HUD frames cannot make cues freeze or drift.
         long now = SystemClock.elapsedRealtime();
+        long timelineStartAt = preferences.getLong("geometry_dash_timeline_start_at", 0L);
+        if (rhythmTimeline != null) {
+            long elapsedMs = GeometryDashPlaybackClock.elapsedMs(now, timelineStartAt);
+            geometryDashRhythmBarView.setTimelineElapsedMs(elapsedMs);
+            return;
+        }
+
         long anchorAt = preferences.getLong("geometry_dash_progress_anchor_at", 0L);
         float anchorX = preferences.getFloat("geometry_dash_progress_anchor_x", -1f);
         float speed = preferences.getFloat(
                 "geometry_dash_speed_units_per_second",
                 GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND);
-
-        // A missing anchor means gameplay has not started yet or a retry has
-        // reset progress. Return every level's timeline to zero.
-        if (anchorAt <= 0L || !Float.isFinite(anchorX) || anchorX < 0f) {
-            if (rhythmTimeline != null) {
-                geometryDashRhythmBarView.setTimelineElapsedMs(0L);
-            }
-            return;
-        }
+        if (anchorAt <= 0L || !Float.isFinite(anchorX) || anchorX < 0f) return;
 
         float progressX = GeometryDashTiming.advanceProgress(
                 anchorX, speed, Math.max(0L, now - anchorAt));
-        if (rhythmTimeline != null) {
-            long elapsedMs = rhythmTimeline.timeAtX(progressX);
-            if (elapsedMs >= 0L) {
-                geometryDashRhythmBarView.setTimelineElapsedMs(elapsedMs);
-            }
-        } else {
-            geometryDashRhythmBarView.setPlayerProgress(progressX, speed);
-        }
+        geometryDashRhythmBarView.setPlayerProgress(progressX, speed);
     }
 
     private void saveOverlayPosition() {

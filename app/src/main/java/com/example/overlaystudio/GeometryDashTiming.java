@@ -19,7 +19,8 @@ public final class GeometryDashTiming {
 
     // Initial cube timing lead. This is a calibration value, not a universal
     // guarantee; collision spacing and game mode can require later tuning.
-    public static final float INITIAL_JUMP_LEAD_SECONDS = 0.35f;
+    public static final long JUMP_CUE_LEAD_MS = 400L;
+    public static final float INITIAL_JUMP_LEAD_SECONDS = JUMP_CUE_LEAD_MS / 1000f;
 
     public static float jumpCueWorldX(float spikeWorldX, float speedUnitsPerSecond) {
         if (!Float.isFinite(spikeWorldX) || !Float.isFinite(speedUnitsPerSecond)

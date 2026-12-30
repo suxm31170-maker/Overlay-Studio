@@ -209,8 +209,7 @@ public final class GeometryDashRhythmBarView extends View {
             }
         }
 
-        long jumpLeadMs = Math.round(
-                GeometryDashTiming.INITIAL_JUMP_LEAD_SECONDS * 1000f);
+        long jumpLeadMs = GeometryDashTiming.JUMP_CUE_LEAD_MS;
         for (GeometryDashTiming.SpikePosition spike : spikePositions) {
             long cueTime = timeline.timeBeforeX(spike.x, jumpLeadMs);
             if (cueTime >= 0L && cueTime <= timelineDurationMs) {

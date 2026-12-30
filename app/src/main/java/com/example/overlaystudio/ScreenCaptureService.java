@@ -111,6 +111,7 @@ public class ScreenCaptureService extends Service {
     private float latestVisualProgressPercent = -1f;
     private long latestVisualProgressAt;
     private boolean hasVisualProgressAnchor;
+    private long timelineRunStartAt;
     private float previousVisualProgressPercent = Float.NaN;
     private long previousVisualProgressAt;
     private boolean resourcesReleased = true;
@@ -331,22 +332,32 @@ public class ScreenCaptureService extends Service {
             if (PROFILE_GEOMETRY_DASH.equals(profile)) {
                 GeometryDashScrollTracker.Result scroll =
                         scrollTracker.observe(pixels, sampleWidth, sampleHeight);
+                latestScrollSummary = scroll.reliable
+                        ? String.format(Locale.getDefault(), "screen scroll %+d px",
+                                scrollTracker.getAccumulatedShiftPixels())
+                        : "screen scroll: calibrating";
+
+                // A level run starts when the captured game scene begins sustained
+                // horizontal movement after the player presses Play. The clock is
+                // independent of OCR so the lane cannot stall between HUD readings.
+                consecutiveReliableScrollFrames = scroll.reliable
+                        ? consecutiveReliableScrollFrames + 1 : 0;
+                if (consecutiveReliableScrollFrames >= 2) {
+                    startRhythmTimeline(now, false);
+                    if (positionAnchorAt <= 0L) {
+                        startRhythmPosition(now, 0f);
+                    }
+                }
+
                 GeometryDashProgressBarDetector.Result progressBar =
                         GeometryDashProgressBarDetector.detect(pixels, sampleWidth, sampleHeight);
                 if (progressBar.found && progressBar.confidence >= 0.55f) {
                     latestVisualProgressPercent = progressBar.progressPercent;
                     latestVisualProgressAt = now;
+                    if (progressBar.progressPercent > 0.1f) {
+                        startRhythmTimeline(now, false);
+                    }
                     updateRhythmPositionFromVisual(now, progressBar.progressPercent);
-                }
-                latestScrollSummary = scroll.reliable
-                        ? String.format(Locale.getDefault(), "screen scroll %+d px", scrollTracker.getAccumulatedShiftPixels())
-                        : "screen scroll: calibrating";
-                // Start from sustained camera movement instead of waiting for
-                // ML Kit OCR to finish its first percentage recognition.
-                consecutiveReliableScrollFrames = scroll.reliable
-                        ? consecutiveReliableScrollFrames + 1 : 0;
-                if (consecutiveReliableScrollFrames >= 2 && positionAnchorAt <= 0L) {
-                    startRhythmPosition(now, 0);
                 }
                 updateProgressEstimate(now);
                 maybeReadDisplayedPercentage(image, now);
@@ -514,6 +525,7 @@ public class ScreenCaptureService extends Service {
                         int restartPercent = pendingTimelineRestartPercent >= 0
                                 ? pendingTimelineRestartPercent : stablePercent;
                         hasVisualProgressAnchor = false;
+                        startRhythmTimeline(restartAt, true);
                         startRhythmPosition(restartAt, restartPercent);
                         pendingTimelineRestartAt = 0L;
                         pendingTimelineRestartPercent = -1;
@@ -537,6 +549,7 @@ public class ScreenCaptureService extends Service {
     }
 
     private void startRhythmPosition(long frameTimeMs, float progressPercent) {
+        startRhythmTimeline(frameTimeMs, false);
         int levelId = getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE)
                 .getInt("geometry_dash_selected_level_id", 1);
         cachedPositionLevelId = levelId;
@@ -575,6 +588,10 @@ public class ScreenCaptureService extends Service {
         float measuredX = GeometryDashRhythmTrack.progressXFromPercent(
                 progressPercent, cachedPositionBounds[0], cachedPositionBounds[1]);
         if (!Float.isFinite(measuredX)) return;
+
+        if (progressPercent > 0.1f) {
+            startRhythmTimeline(frameTimeMs, false);
+        }
 
         if (!hasVisualProgressAnchor || !Float.isFinite(previousVisualProgressPercent)
                 || previousVisualProgressAt <= 0L) {
@@ -660,6 +677,15 @@ public class ScreenCaptureService extends Service {
                 && bounds[1] > bounds[0];
     }
 
+    private void startRhythmTimeline(long detectedAtMs, boolean restart) {
+        if (detectedAtMs <= 0L || (!restart && timelineRunStartAt > 0L)) return;
+
+        timelineRunStartAt = GeometryDashPlaybackClock.startAt(detectedAtMs);
+        getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE).edit()
+                .putLong("geometry_dash_timeline_start_at", timelineRunStartAt)
+                .apply();
+    }
+
     private void publishRhythmPosition() {
         if (!Float.isFinite(positionAnchorX) || positionAnchorAt <= 0L) return;
         getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE).edit()
@@ -670,6 +696,7 @@ public class ScreenCaptureService extends Service {
     }
 
     private void resetRhythmPositionTracking() {
+        timelineRunStartAt = 0L;
         consecutiveReliableScrollFrames = 0;
         scrollTracker.reset();
         cachedPositionLevelId = -1;
@@ -689,6 +716,7 @@ public class ScreenCaptureService extends Service {
                 .putLong("geometry_dash_progress_anchor_at", 0L)
                 .putFloat("geometry_dash_speed_units_per_second",
                         GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND)
+                .putLong("geometry_dash_timeline_start_at", 0L)
                 .apply();
     }
 
