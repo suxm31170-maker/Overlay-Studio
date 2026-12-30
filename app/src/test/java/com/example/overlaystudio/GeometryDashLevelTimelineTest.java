@@ -74,8 +74,8 @@ public class GeometryDashLevelTimelineTest {
     public void hazardLeadSubtractsMillisecondsAndClampsAtStart() {
         GeometryDashLevelTimeline timeline = new GeometryDashLevelTimeline(
                 0f, 3115.8f, Collections.emptyList(), 1f);
-        assertEquals(9820L, timeline.timeBeforeX(3115.8f, 180L));
-        assertEquals(0L, timeline.timeBeforeX(10f, 180L));
+        assertEquals(9820L, timeline.timeBeforeX(3115.8f, 350L));
+        assertEquals(0L, timeline.timeBeforeX(10f, 350L));
     }
 
     @Test

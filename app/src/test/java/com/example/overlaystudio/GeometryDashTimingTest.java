@@ -9,7 +9,7 @@ public class GeometryDashTimingTest {
     @Test
     public void jumpCueIsPlacedBeforeTheSpikeUsingCurrentSpeed() {
         float cue = GeometryDashTiming.jumpCueWorldX(1000f, 311.58f);
-        assertEquals(943.9156f, cue, 0.01f);
+        assertEquals(890.947f, cue, 0.01f);
     }
 
     @Test
