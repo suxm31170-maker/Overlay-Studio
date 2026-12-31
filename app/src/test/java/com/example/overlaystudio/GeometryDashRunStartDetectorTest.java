@@ -119,6 +119,16 @@ public class GeometryDashRunStartDetectorTest {
     }
 
     @Test
+    public void twoDedicatedHudPercentageReadingsConfirmStartWithoutBarAgreement() {
+        GeometryDashRunStartDetector detector = new GeometryDashRunStartDetector();
+
+        assertEquals(0L, detector.observe(0, 1000L, true));
+        assertEquals(1250L, detector.observe(1, 1250L, true));
+        assertTrue(detector.hasStarted());
+        assertEquals(1, detector.getStartPercent());
+    }
+
+    @Test
     public void sustainedCameraScrollingStartsWithoutHudOcr() {
         GeometryDashRunStartDetector detector = new GeometryDashRunStartDetector();
 

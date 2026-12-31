@@ -10,7 +10,7 @@ public final class GeometryDashScrollTracker {
     private static final int MAX_SHIFT_PIXELS = 24;
     private static final int X_STEP = 2;
     private static final int Y_STEP = 3;
-    private static final double MIN_CONFIDENCE = 0.06;
+    private static final double MIN_CONFIDENCE = 0.015;
 
     private int[] previous;
     private int previousWidth;

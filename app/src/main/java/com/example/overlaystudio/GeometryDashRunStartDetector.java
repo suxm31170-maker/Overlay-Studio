@@ -1,10 +1,10 @@
 package com.example.overlaystudio;
 
 /**
- * Confirms a Geometry Dash run from a matching in-level progress HUD, low HUD
- * percentages corroborated by scene motion, or sustained same-direction camera
- * scrolling. The scene-only fallback is deliberately slower than HUD detection
- * so a short menu animation cannot start the cue timeline.
+ * Confirms a Geometry Dash run from repeated low percentages read in the
+ * dedicated top-centre HUD crop, or sustained same-direction camera scrolling.
+ * The scene-only fallback is deliberately slower than HUD detection so a short
+ * menu animation cannot start the cue timeline.
  */
 public final class GeometryDashRunStartDetector {
     private static final int MAX_INITIAL_PERCENT = 15;

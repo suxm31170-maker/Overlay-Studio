@@ -509,7 +509,11 @@ public class ScreenCaptureService extends Service {
             if (resourcesReleased) return;
 
             long now = SystemClock.elapsedRealtime();
-            boolean gameplayHudConfirmed = matchesGameplayHud(percent, frameCapturedAt);
+            // This OCR pass reads a dedicated crop of Geometry Dash's top-centre
+            // progress HUD at near-native resolution. Requiring a second, colour-
+            // based progress-bar detector as well made valid HUD readings useless
+            // on devices where the thin bar could not be detected.
+            boolean gameplayHudConfirmed = percent >= 0 && percent <= 100;
 
             if (percent >= 0 && percent <= 100) {
                 if (!runStartDetector.hasStarted()) {
@@ -569,17 +573,6 @@ public class ScreenCaptureService extends Service {
             updateProgressEstimate(now);
             publishMetrics();
         });
-    }
-
-    private boolean matchesGameplayHud(int percent, long capturedAtMs) {
-        if (percent < 0 || percent > 100 || latestHudBarAtMs <= 0L
-                || latestHudBarProgressPercent < 0f) {
-            return false;
-        }
-        long sampleDifference = Math.abs(latestHudBarAtMs - capturedAtMs);
-        if (sampleDifference > 650L) return false;
-        float tolerance = Math.max(4f, Math.min(7f, percent * 0.12f));
-        return Math.abs(latestHudBarProgressPercent - percent) <= tolerance;
     }
 
     private void startRhythmPosition(long frameTimeMs, float progressPercent) {
@@ -872,8 +865,12 @@ public class ScreenCaptureService extends Service {
                 latestMetrics.averageLuminance,
                 latestMetrics.contrast);
         if (PROFILE_GEOMETRY_DASH.equals(profile)) {
+            String runStatus = runStartDetector.hasStarted()
+                    ? "run: scrolling"
+                    : "run: waiting for HUD progress";
             status = status + " • " + latestScrollSummary
-                    + " • " + latestProgressSummary;
+                    + " • " + latestProgressSummary
+                    + " • " + runStatus;
         }
         publishStatus(status);
     }
