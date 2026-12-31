@@ -10,8 +10,8 @@ android {
         applicationId = "com.example.overlaystudio.preview2"
         minSdk = 26
         targetSdk = 35
-        versionCode = 47
-        versionName = "1.20.4-continuous-rhythm-scroll"
+        versionCode = 48
+        versionName = "1.20.5-continuous-rhythm-scroll"
     }
 
     compileOptions {

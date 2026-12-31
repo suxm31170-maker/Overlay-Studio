@@ -3,9 +3,9 @@ package com.example.overlaystudio;
 /**
  * Monotonic clock for the Geometry Dash rhythm lane.
  *
- * Screen capture cannot receive touch events from another app. It detects the
- * start of a run from sustained scene motion, so the small compensation offsets
- * the two-frame detection delay without relying on OCR progress updates.
+ * Screen capture cannot receive touch events from another app. Run detection
+ * combines sustained scene motion with a low HUD percentage, so the small
+ * compensation offsets the two-reading confirmation delay.
  */
 public final class GeometryDashPlaybackClock {
     public static final long PLAY_DETECTION_COMPENSATION_MS = 180L;

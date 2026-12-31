@@ -1,11 +1,11 @@
 package com.example.overlaystudio;
 
 /**
- * Confirms a Geometry Dash run from either the matching in-level progress HUD
- * or sustained, same-direction camera scrolling in the lower gameplay scene.
+ * Confirms a Geometry Dash run from a matching in-level progress HUD, or from
+ * low HUD percentage readings corroborated by sustained lower-scene scrolling.
  *
- * The scene-motion fallback exists because HUD-fill detection and OCR are
- * visual estimates and may not agree on every device or display scale.
+ * Scene motion alone is never enough: level-selection and menu transitions
+ * can animate too, so the HUD percentage remains a required second signal.
  */
 public final class GeometryDashRunStartDetector {
     private static final int MAX_INITIAL_PERCENT = 15;
@@ -15,6 +15,7 @@ public final class GeometryDashRunStartDetector {
     private static final long CONFIRMATION_WINDOW_MS = 1500L;
     private static final int REQUIRED_SCENE_MOTION_SAMPLES = 4;
     private static final long MAX_SCENE_MOTION_GAP_MS = 250L;
+    private static final long MAX_SCENE_MOTION_AGE_MS = 650L;
 
     private int candidatePercent = -1;
     private long candidateAtMs;
@@ -28,8 +29,8 @@ public final class GeometryDashRunStartDetector {
     private long sceneMotionLastAtMs;
 
     /**
-     * Returns a timestamp only after two recent OCR readings agree with the
-     * separately detected top HUD progress bar.
+     * Returns a timestamp only after two recent low OCR readings are
+     * corroborated by either the in-level progress bar or recent scene motion.
      */
     public synchronized long observe(int percent, long timestampMs,
                                      boolean gameplayHudConfirmed) {
@@ -37,8 +38,8 @@ public final class GeometryDashRunStartDetector {
             return 0L;
         }
 
-        // Never seed or confirm a run from menu text alone.
-        if (!gameplayHudConfirmed) {
+        // A percentage by itself is not enough to distinguish gameplay from menus.
+        if (!gameplayHudConfirmed && !hasRecentSceneMotion(timestampMs)) {
             clearCandidate();
             return 0L;
         }
@@ -67,31 +68,28 @@ public final class GeometryDashRunStartDetector {
             return 0L;
         }
 
-        // A larger OCR jump is not accepted as proof; it becomes a fresh
-        // candidate and still needs another independently matching HUD sample.
+        // A larger OCR jump becomes a fresh candidate and still needs another
+        // independently corroborated reading.
         setCandidateIfAtStart(percent, timestampMs);
         return 0L;
     }
 
     /**
-     * Fallback for devices where the HUD progress bar cannot be read reliably.
-     * Four recent same-direction camera shifts are required; a paused/static
-     * frame, direction reversal, or long gap breaks the candidate sequence.
-     *
-     * @return the first observed scene-motion timestamp when a run is confirmed
+     * Tracks consecutive camera shifts in the same direction. This is only
+     * supporting evidence; it cannot start a run without a low HUD percentage.
      */
-    public synchronized long observeSceneMotion(int shiftPixels, long timestampMs) {
-        if (started) return 0L;
+    public synchronized void observeSceneMotion(int shiftPixels, long timestampMs) {
+        if (started) return;
         if (timestampMs <= 0L) {
             clearSceneMotionCandidate();
-            return 0L;
+            return;
         }
         if (shiftPixels == 0) {
             if (sceneMotionLastAtMs <= 0L
                     || timestampMs - sceneMotionLastAtMs > MAX_SCENE_MOTION_GAP_MS) {
                 clearSceneMotionCandidate();
             }
-            return 0L;
+            return;
         }
 
         int direction = Integer.compare(shiftPixels, 0);
@@ -102,19 +100,22 @@ public final class GeometryDashRunStartDetector {
             sceneMotionSamples = 1;
             sceneMotionCandidateAtMs = timestampMs;
             sceneMotionLastAtMs = timestampMs;
-            return 0L;
+            return;
         }
 
         sceneMotionLastAtMs = timestampMs;
-        sceneMotionSamples++;
-        if (sceneMotionSamples < REQUIRED_SCENE_MOTION_SAMPLES) return 0L;
+        sceneMotionSamples = Math.min(REQUIRED_SCENE_MOTION_SAMPLES,
+                sceneMotionSamples + 1);
+    }
 
-        started = true;
-        startPercent = 0;
-        long detectedRunAtMs = sceneMotionCandidateAtMs;
-        clearCandidate();
-        clearSceneMotionCandidate();
-        return detectedRunAtMs;
+    public synchronized boolean hasRecentSceneMotion(long timestampMs) {
+        return !started && timestampMs > 0L
+                && sceneMotionSamples >= REQUIRED_SCENE_MOTION_SAMPLES
+                && sceneMotionCandidateAtMs > 0L
+                && timestampMs >= sceneMotionCandidateAtMs
+                && sceneMotionLastAtMs > 0L
+                && Math.abs(timestampMs - sceneMotionLastAtMs)
+                <= MAX_SCENE_MOTION_AGE_MS;
     }
 
     public synchronized boolean hasStarted() {

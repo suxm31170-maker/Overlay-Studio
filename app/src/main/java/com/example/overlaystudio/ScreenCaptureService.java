@@ -344,19 +344,11 @@ public class ScreenCaptureService extends Service {
                                 scrollTracker.getAccumulatedShiftPixels())
                         : "screen scroll: calibrating";
 
-                // If HUD-fill detection or OCR misses the progress bar, sustained
-                // same-direction camera scrolling still identifies the actual run.
+                // Camera scrolling backs up OCR when the progress-fill detector
+                // misses, but a moving menu alone is never allowed to start the lane.
                 if (scroll.reliable && Math.abs(scroll.shiftPixels) >= 1) {
                     publishSceneMotionAt(now, now);
-                    long sceneStartAt = runStartDetector.observeSceneMotion(
-                            scroll.shiftPixels, now);
-                    if (sceneStartAt > 0L) {
-                        progressStabilizer.reset();
-                        startRhythmTimeline(sceneStartAt, false);
-                        publishRunProgress(0f, timelineRunStartAt);
-                        latestNumericProgressPercent = 0f;
-                        latestNumericProgressAt = timelineRunStartAt;
-                    }
+                    runStartDetector.observeSceneMotion(scroll.shiftPixels, now);
                 } else {
                     runStartDetector.observeSceneMotion(0, now);
                 }
