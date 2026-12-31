@@ -303,6 +303,13 @@ public final class GeometryDashInputPlan {
         return Math.round(ticks * (1000d / 240d));
     }
 
+    /** Maps the live Geometry Dash HUD percentage to reference-plan elapsed time. */
+    public static long elapsedAtProgressPercent(long durationMs, float progressPercent) {
+        if (durationMs <= 0L || !Float.isFinite(progressPercent)) return -1L;
+        float clamped = Math.max(0f, Math.min(100f, progressPercent));
+        return Math.round(durationMs * (clamped / 100f));
+    }
+
     private static float mapTick(long tick, long lastTick,
                                  float minimumX, float maximumX) {
         float progress = Math.max(0f, Math.min(1f, tick / (float) lastTick));

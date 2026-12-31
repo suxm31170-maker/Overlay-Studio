@@ -542,6 +542,7 @@ public class ScreenCaptureService extends Service {
                                 percent, frameCapturedAt, PERCENTAGE_OCR_STALE_MS);
                         if (stablePercent >= 0) {
                             long acceptedAt = progressStabilizer.getLastAcceptedAt();
+                            publishRunProgress(stablePercent, acceptedAt);
                             boolean confirmedRestart = progressStabilizer.wasLastObservationReset();
                             if (confirmedRestart || (previousStablePercent >= 0
                                     && stablePercent < previousStablePercent)) {
@@ -587,6 +588,7 @@ public class ScreenCaptureService extends Service {
     private void startRhythmPosition(long runStartAtMs, long positionAtMs,
                                      float progressPercent) {
         startRhythmTimeline(runStartAtMs, false);
+        publishRunProgress(progressPercent, positionAtMs);
         int levelId = getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE)
                 .getInt("geometry_dash_selected_level_id", 1);
         cachedPositionLevelId = levelId;
@@ -671,6 +673,7 @@ public class ScreenCaptureService extends Service {
     }
 
     private void updateRhythmPosition(long frameTimeMs, int progressPercent) {
+        publishRunProgress(progressPercent, frameTimeMs);
         int levelId = getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE)
                 .getInt("geometry_dash_selected_level_id", 1);
         if (levelId != cachedPositionLevelId || !validPositionBounds(cachedPositionBounds)) {
@@ -744,6 +747,15 @@ public class ScreenCaptureService extends Service {
                 .apply();
     }
 
+    private void publishRunProgress(float progressPercent, long sampleAtMs) {
+        if (!Float.isFinite(progressPercent) || sampleAtMs <= 0L) return;
+        float safePercent = Math.max(0f, Math.min(100f, progressPercent));
+        getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE).edit()
+                .putFloat("geometry_dash_play_progress_percent", safePercent)
+                .putLong("geometry_dash_play_progress_at", sampleAtMs)
+                .apply();
+    }
+
     private void publishRhythmPosition() {
         if (!Float.isFinite(positionAnchorX) || positionAnchorAt <= 0L) return;
         getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE).edit()
@@ -780,6 +792,8 @@ public class ScreenCaptureService extends Service {
                 .putFloat("geometry_dash_speed_units_per_second",
                         GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND)
                 .putLong("geometry_dash_timeline_start_at", 0L)
+                .putFloat("geometry_dash_play_progress_percent", -1f)
+                .putLong("geometry_dash_play_progress_at", 0L)
                 .putLong("geometry_dash_last_scene_motion_at", 0L)
                 .apply();
         lastSceneMotionPersistedAt = 0L;

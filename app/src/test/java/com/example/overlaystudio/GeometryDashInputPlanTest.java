@@ -57,6 +57,15 @@ public class GeometryDashInputPlanTest {
     }
 
     @Test
+    public void mapsLivePercentToReferencePlanElapsedTime() {
+        assertEquals(0L, GeometryDashInputPlan.elapsedAtProgressPercent(80000L, 0f));
+        assertEquals(40000L, GeometryDashInputPlan.elapsedAtProgressPercent(80000L, 50f));
+        assertEquals(80000L, GeometryDashInputPlan.elapsedAtProgressPercent(80000L, 100f));
+        assertEquals(0L, GeometryDashInputPlan.elapsedAtProgressPercent(80000L, -5f));
+        assertEquals(-1L, GeometryDashInputPlan.elapsedAtProgressPercent(0L, 50f));
+    }
+
+    @Test
     public void parsesExactPlanRuntimeFromLastPhysicsTick() {
         String plan = "LEVEL 1\n"
                 + "input=10,1\n"

@@ -607,12 +607,16 @@ public class OverlayService extends Service {
             levelId = 1;
         }
 
-        // The rhythm lane is driven by real hazard coordinates from the installed
-        // official level file, never by a prerecorded TAS button schedule.
         JSONArray events = OfficialLevelLibrary.getLevelEventSequence(this, levelId);
         float[] levelBounds = OfficialLevelLibrary.getLevelXBounds(this, levelId);
-        if (events == null || events.length() == 0 || levelBounds == null
-                || levelBounds.length < 2 || levelBounds[1] <= levelBounds[0]) {
+        boolean hasStereoReferencePlan = hasStereoMadnessReferencePlan(levelId);
+        boolean hasMapData = events != null && events.length() > 0
+                && levelBounds != null && levelBounds.length >= 2
+                && Float.isFinite(levelBounds[0]) && Float.isFinite(levelBounds[1])
+                && levelBounds[1] > levelBounds[0];
+        // Stereo Madness can be shown from its bundled schedule even if the
+        // official-map cache is unavailable. Other levels still require map data.
+        if (!hasStereoReferencePlan && !hasMapData) {
             handler.removeCallbacks(rhythmPatternRetry);
             handler.postDelayed(rhythmPatternRetry, 500L);
             return;
@@ -630,8 +634,10 @@ public class OverlayService extends Service {
         boolean hasConfirmedPosition = existingRunStartAt > 0L
                 && existingAnchorAt > 0L && Float.isFinite(existingAnchorX)
                 && existingAnchorX >= 0f;
-        geometryDashRhythmBarView.setVisibility(
-                hasConfirmedPosition ? View.VISIBLE : View.INVISIBLE);
+        // Never hide the complete guide while waiting for run detection.
+        // Cues stay parked at the first level section until gameplay is confirmed.
+        geometryDashRhythmBarView.setVisibility(View.VISIBLE);
+        geometryDashRhythmBarView.setWaitingForRun(!hasConfirmedPosition);
         geometryDashRhythmTitle = null;
         geometryDashRhythmStatus = null;
         rhythmFloatingCard = null;
@@ -696,16 +702,15 @@ public class OverlayService extends Service {
         }
     }
 
+    private boolean hasStereoMadnessReferencePlan(int levelId) {
+        if (levelId != 1) return false;
+        JSONArray referencePlan = GeometryDashInputPlan.loadEvents(this, levelId);
+        return referencePlan != null && referencePlan.length() > 0
+                && GeometryDashInputPlan.getPlanDurationMs(this, levelId) > 0L;
+    }
+
     private void setGeometryDashLevelPattern(
             JSONArray events, float[] levelBounds, int levelId) {
-        if (levelBounds == null || levelBounds.length < 2
-                || !Float.isFinite(levelBounds[0]) || !Float.isFinite(levelBounds[1])
-                || levelBounds[1] <= levelBounds[0]) {
-            rhythmTimeline = null;
-            geometryDashRhythmBarView.setLevelPattern(null, 0f, 0f);
-            return;
-        }
-
         rhythmTimelineLevelId = levelId;
         rhythmTimeline = null;
         rhythmUsesInputPlan = false;
@@ -721,10 +726,19 @@ public class OverlayService extends Service {
             if (referencePlan != null && referencePlan.length() > 0 && planDuration > 0L) {
                 rhythmUsesInputPlan = true;
                 rhythmInputPlanDurationMs = planDuration;
-                rhythmInputPlanBounds = levelBounds.clone();
+                rhythmInputPlanBounds = GeometryDashInputPlan.getDefaultLevelBounds();
                 geometryDashRhythmBarView.setTimelinePattern(referencePlan, planDuration);
+                geometryDashRhythmBarView.setWaitingForRun(true);
                 return;
             }
+        }
+
+        if (levelBounds == null || levelBounds.length < 2
+                || !Float.isFinite(levelBounds[0]) || !Float.isFinite(levelBounds[1])
+                || levelBounds[1] <= levelBounds[0]) {
+            rhythmTimeline = null;
+            geometryDashRhythmBarView.setLevelPattern(null, 0f, 0f);
+            return;
         }
 
         // Other levels keep using live map coordinates until their reference
@@ -787,16 +801,23 @@ public class OverlayService extends Service {
 
         JSONArray events = OfficialLevelLibrary.getLevelEventSequence(this, levelId);
         float[] levelBounds = OfficialLevelLibrary.getLevelXBounds(this, levelId);
-        if (events == null || events.length() == 0 || levelBounds == null
-                || levelBounds.length < 2 || levelBounds[1] <= levelBounds[0]) {
+        boolean hasMapData = events != null && events.length() > 0
+                && levelBounds != null && levelBounds.length >= 2
+                && Float.isFinite(levelBounds[0]) && Float.isFinite(levelBounds[1])
+                && levelBounds[1] > levelBounds[0];
+        if (!hasMapData && !hasStereoMadnessReferencePlan(levelId)) {
             geometryDashRhythmBarView.setLevelPattern(null, 0f, 0f);
             return;
         }
 
         setGeometryDashLevelPattern(events, levelBounds, levelId);
+        geometryDashRhythmBarView.setVisibility(View.VISIBLE);
+        geometryDashRhythmBarView.setWaitingForRun(true);
         getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE).edit()
                 .putFloat("geometry_dash_progress_anchor_x", -1f)
                 .putLong("geometry_dash_progress_anchor_at", 0L)
+                .putFloat("geometry_dash_play_progress_percent", -1f)
+                .putLong("geometry_dash_play_progress_at", 0L)
                 .apply();
     }
 
@@ -913,17 +934,39 @@ public class OverlayService extends Service {
         long lastSceneMotionAt = preferences.getLong(
                 "geometry_dash_last_scene_motion_at", 0L);
 
-        boolean hasLivePosition = runStartAt > 0L && anchorAt > 0L
-                && Float.isFinite(anchorX) && anchorX >= 0f && lastSceneMotionAt > 0L;
-        if (!hasLivePosition) {
-            if (rhythmFloatingView.getVisibility() != View.INVISIBLE) {
-                rhythmFloatingView.setVisibility(View.INVISIBLE);
-            }
-            return;
-        }
         if (rhythmFloatingView.getVisibility() != View.VISIBLE) {
             rhythmFloatingView.setVisibility(View.VISIBLE);
         }
+
+        if (rhythmUsesInputPlan && rhythmInputPlanDurationMs > 0L) {
+            float playPercent = preferences.getFloat(
+                    "geometry_dash_play_progress_percent", -1f);
+            long playPercentAt = preferences.getLong(
+                    "geometry_dash_play_progress_at", 0L);
+            boolean hasFreshRunProgress = runStartAt > 0L
+                    && Float.isFinite(playPercent) && playPercent >= 0f
+                    && playPercentAt > 0L && now >= playPercentAt
+                    && now - playPercentAt <= 3000L;
+            if (!hasFreshRunProgress) {
+                geometryDashRhythmBarView.setWaitingForRun(true);
+                geometryDashRhythmBarView.setTimelineElapsedMs(0L);
+                return;
+            }
+
+            geometryDashRhythmBarView.setWaitingForRun(false);
+            long elapsedMs = GeometryDashInputPlan.elapsedAtProgressPercent(
+                    rhythmInputPlanDurationMs, playPercent);
+            if (elapsedMs >= 0L) geometryDashRhythmBarView.setTimelineElapsedMs(elapsedMs);
+            return;
+        }
+
+        boolean hasLivePosition = runStartAt > 0L && anchorAt > 0L
+                && Float.isFinite(anchorX) && anchorX >= 0f && lastSceneMotionAt > 0L;
+        if (!hasLivePosition) {
+            geometryDashRhythmBarView.setWaitingForRun(true);
+            return;
+        }
+        geometryDashRhythmBarView.setWaitingForRun(false);
 
         float speed = preferences.getFloat(
                 "geometry_dash_speed_units_per_second",
@@ -931,18 +974,7 @@ public class OverlayService extends Service {
         float progressX = GeometryDashTiming.advanceProgressWhileMoving(
                 anchorX, speed, anchorAt, now, lastSceneMotionAt, 500L);
         if (!Float.isFinite(progressX)) return;
-
-        if (rhythmUsesInputPlan && rhythmInputPlanDurationMs > 0L
-                && rhythmInputPlanBounds != null && rhythmInputPlanBounds.length >= 2
-                && rhythmInputPlanBounds[1] > rhythmInputPlanBounds[0]) {
-            float progressFraction = (progressX - rhythmInputPlanBounds[0])
-                    / (rhythmInputPlanBounds[1] - rhythmInputPlanBounds[0]);
-            progressFraction = Math.max(0f, Math.min(1f, progressFraction));
-            long elapsedMs = Math.round(rhythmInputPlanDurationMs * progressFraction);
-            geometryDashRhythmBarView.setTimelineElapsedMs(elapsedMs);
-        } else {
-            geometryDashRhythmBarView.setPlayerProgress(progressX, speed);
-        }
+        geometryDashRhythmBarView.setPlayerProgress(progressX, speed);
     }
 
     private void saveOverlayPosition() {

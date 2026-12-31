@@ -52,6 +52,7 @@ public final class GeometryDashRhythmBarView extends View {
     private String currentManualModeLabel = "";
     private boolean timelineMode;
     private boolean timelineUsesInputPlan;
+    private boolean waitingForRun;
     private long timelineDurationMs;
     private long timelineElapsedMs;
 
@@ -352,6 +353,7 @@ public final class GeometryDashRhythmBarView extends View {
         patternLoaded = false;
         timelineUsesInputPlan = false;
         timelineMode = false;
+        waitingForRun = false;
         timelineDurationMs = 0L;
         timelineElapsedMs = 0L;
         playerProgressX = Float.NaN;
@@ -372,6 +374,7 @@ public final class GeometryDashRhythmBarView extends View {
         patternLoaded = false;
         timelineMode = true;
         timelineUsesInputPlan = true;
+        waitingForRun = true;
         timelineElapsedMs = 0L;
         timelineDurationMs = Math.max(0L, durationMs);
 
@@ -400,6 +403,13 @@ public final class GeometryDashRhythmBarView extends View {
         Collections.sort(timelineHoldIntervals,
                 Comparator.comparingLong(interval -> interval.startMs));
         patternLoaded = !timelineTapTimesMs.isEmpty() || !timelineHoldIntervals.isEmpty();
+        invalidate();
+    }
+
+    /** Keeps the passive lane visible while analysis waits for the real level to begin. */
+    public void setWaitingForRun(boolean waiting) {
+        if (waitingForRun == waiting) return;
+        waitingForRun = waiting;
         invalidate();
     }
 
@@ -516,7 +526,8 @@ public final class GeometryDashRhythmBarView extends View {
             drawLegendText(canvas, "HOLD", actionLabelX + dp(14), dp(14), HOLD_CUE);
             actionLabelX += dp(55);
         }
-        drawLegendText(canvas, "YELLOW = ACT", actionLabelX, dp(14), Color.WHITE);
+        drawLegendText(canvas, waitingForRun ? "WAITING FOR LEVEL" : "YELLOW = ACT",
+                actionLabelX, dp(14), Color.WHITE);
 
         paint.setColor(TRACK);
         paint.setStrokeWidth(dp(2));

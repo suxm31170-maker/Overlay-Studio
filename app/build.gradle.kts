@@ -10,8 +10,8 @@ android {
         applicationId = "com.example.overlaystudio.preview2"
         minSdk = 26
         targetSdk = 35
-        versionCode = 45
-        versionName = "1.20.2-stereo-start-plan"
+        versionCode = 46
+        versionName = "1.20.3-visible-waiting-guide"
     }
 
     compileOptions {
