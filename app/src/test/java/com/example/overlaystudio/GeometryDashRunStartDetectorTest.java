@@ -79,4 +79,52 @@ public class GeometryDashRunStartDetectorTest {
         assertEquals(0L, detector.observe(0, 0L, true));
         assertFalse(detector.hasStarted());
     }
+
+    @Test
+    public void sustainedSameDirectionSceneMotionConfirmsRun() {
+        GeometryDashRunStartDetector detector = new GeometryDashRunStartDetector();
+
+        assertEquals(0L, detector.observeSceneMotion(-2, 1000L));
+        assertEquals(0L, detector.observeSceneMotion(-3, 1100L));
+        assertEquals(0L, detector.observeSceneMotion(-1, 1200L));
+        assertEquals(1000L, detector.observeSceneMotion(-4, 1300L));
+        assertTrue(detector.hasStarted());
+        assertEquals(0, detector.getStartPercent());
+    }
+
+    @Test
+    public void sceneMotionDirectionChangeStartsANewCandidate() {
+        GeometryDashRunStartDetector detector = new GeometryDashRunStartDetector();
+
+        assertEquals(0L, detector.observeSceneMotion(-2, 1000L));
+        assertEquals(0L, detector.observeSceneMotion(-2, 1100L));
+        assertEquals(0L, detector.observeSceneMotion(2, 1200L));
+        assertEquals(0L, detector.observeSceneMotion(2, 1300L));
+        assertEquals(0L, detector.observeSceneMotion(2, 1400L));
+        assertEquals(1200L, detector.observeSceneMotion(2, 1500L));
+        assertTrue(detector.hasStarted());
+    }
+
+    @Test
+    public void sceneMotionGapBreaksCandidateSequence() {
+        GeometryDashRunStartDetector detector = new GeometryDashRunStartDetector();
+
+        assertEquals(0L, detector.observeSceneMotion(-2, 1000L));
+        assertEquals(0L, detector.observeSceneMotion(-2, 1100L));
+        assertEquals(0L, detector.observeSceneMotion(-2, 1500L));
+        assertEquals(0L, detector.observeSceneMotion(-2, 1600L));
+        assertEquals(0L, detector.observeSceneMotion(-2, 1700L));
+        assertEquals(1500L, detector.observeSceneMotion(-2, 1800L));
+    }
+
+    @Test
+    public void intermittentMissDoesNotImmediatelyBreakSceneMotionSequence() {
+        GeometryDashRunStartDetector detector = new GeometryDashRunStartDetector();
+
+        assertEquals(0L, detector.observeSceneMotion(-2, 1000L));
+        assertEquals(0L, detector.observeSceneMotion(0, 1100L));
+        assertEquals(0L, detector.observeSceneMotion(-2, 1200L));
+        assertEquals(0L, detector.observeSceneMotion(-2, 1300L));
+        assertEquals(1000L, detector.observeSceneMotion(-2, 1400L));
+    }
 }

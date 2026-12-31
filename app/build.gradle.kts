@@ -10,8 +10,8 @@ android {
         applicationId = "com.example.overlaystudio.preview2"
         minSdk = 26
         targetSdk = 35
-        versionCode = 46
-        versionName = "1.20.3-visible-waiting-guide"
+        versionCode = 47
+        versionName = "1.20.4-continuous-rhythm-scroll"
     }
 
     compileOptions {

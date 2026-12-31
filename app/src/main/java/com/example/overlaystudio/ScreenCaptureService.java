@@ -86,7 +86,6 @@ public class ScreenCaptureService extends Service {
     private final GeometryDashScrollTracker scrollTracker = new GeometryDashScrollTracker();
     private final GeometryDashRunStartDetector runStartDetector =
             new GeometryDashRunStartDetector();
-    private int recentSceneMotionSamples;
     private long lastSceneMotionAt;
     private long lastSceneMotionPersistedAt;
     private String latestScrollSummary = "scroll tracking: waiting for frames";
@@ -345,16 +344,21 @@ public class ScreenCaptureService extends Service {
                                 scrollTracker.getAccumulatedShiftPixels())
                         : "screen scroll: calibrating";
 
-                // Scene motion is only one part of run confirmation. A moving menu
-                // cannot start the lane unless the in-level HUD percentage also rises.
+                // If HUD-fill detection or OCR misses the progress bar, sustained
+                // same-direction camera scrolling still identifies the actual run.
                 if (scroll.reliable && Math.abs(scroll.shiftPixels) >= 1) {
-                    if (lastSceneMotionAt <= 0L || now - lastSceneMotionAt > 700L) {
-                        recentSceneMotionSamples = 0;
-                    }
-                    recentSceneMotionSamples = Math.min(8, recentSceneMotionSamples + 1);
                     publishSceneMotionAt(now, now);
-                } else if (lastSceneMotionAt <= 0L || now - lastSceneMotionAt > 700L) {
-                    recentSceneMotionSamples = 0;
+                    long sceneStartAt = runStartDetector.observeSceneMotion(
+                            scroll.shiftPixels, now);
+                    if (sceneStartAt > 0L) {
+                        progressStabilizer.reset();
+                        startRhythmTimeline(sceneStartAt, false);
+                        publishRunProgress(0f, timelineRunStartAt);
+                        latestNumericProgressPercent = 0f;
+                        latestNumericProgressAt = timelineRunStartAt;
+                    }
+                } else {
+                    runStartDetector.observeSceneMotion(0, now);
                 }
 
                 GeometryDashProgressBarDetector.Result progressBar =
@@ -769,7 +773,6 @@ public class ScreenCaptureService extends Service {
         timelineRunStartAt = 0L;
         runStartDetector.reset();
         scrollTracker.reset();
-        recentSceneMotionSamples = 0;
         lastSceneMotionAt = 0L;
         lastSceneMotionPersistedAt = 0L;
         cachedPositionLevelId = -1;

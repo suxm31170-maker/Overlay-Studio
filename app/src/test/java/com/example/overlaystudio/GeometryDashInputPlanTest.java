@@ -66,6 +66,42 @@ public class GeometryDashInputPlanTest {
     }
 
     @Test
+    public void timelineKeepsScrollingWithoutFreshOcrProgress() {
+        assertEquals(2500L, GeometryDashInputPlan.elapsedAtRunTime(
+                100000L, 1000L, 3500L, -1f, 0L));
+    }
+
+    @Test
+    public void acceptedProgressCanCorrectTheClockForward() {
+        assertEquals(60000L, GeometryDashInputPlan.elapsedAtRunTime(
+                100000L, 1000L, 20000L, 60f, 15000L));
+    }
+
+    @Test
+    public void staleOcrDoesNotStopTimeBasedScrolling() {
+        assertEquals(19000L, GeometryDashInputPlan.elapsedAtRunTime(
+                100000L, 1000L, 20000L, 35f, 500L));
+    }
+
+    @Test
+    public void futureProgressSampleIsIgnored() {
+        assertEquals(19000L, GeometryDashInputPlan.elapsedAtRunTime(
+                100000L, 1000L, 20000L, 80f, 21000L));
+    }
+
+    @Test
+    public void timelineClampsAtPlanDuration() {
+        assertEquals(100000L, GeometryDashInputPlan.elapsedAtRunTime(
+                100000L, 1000L, 250000L, -1f, 0L));
+    }
+
+    @Test
+    public void invalidRunClockDoesNotInventElapsedTime() {
+        assertEquals(-1L, GeometryDashInputPlan.elapsedAtRunTime(
+                100000L, 0L, 20000L, 50f, 15000L));
+    }
+
+    @Test
     public void parsesExactPlanRuntimeFromLastPhysicsTick() {
         String plan = "LEVEL 1\n"
                 + "input=10,1\n"

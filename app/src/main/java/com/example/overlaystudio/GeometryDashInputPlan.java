@@ -310,6 +310,30 @@ public final class GeometryDashInputPlan {
         return Math.round(durationMs * (clamped / 100f));
     }
 
+    /**
+     * Keeps a reference schedule moving continuously from run start, using an
+     * accepted HUD percentage only as a forward correction. Missing or stale
+     * OCR readings therefore cannot freeze the timeline at its first cue.
+     */
+    public static long elapsedAtRunTime(long durationMs, long runStartAtMs, long nowMs,
+                                        float progressPercent, long progressAtMs) {
+        if (durationMs <= 0L || runStartAtMs <= 0L || nowMs <= 0L
+                || nowMs < runStartAtMs) {
+            return -1L;
+        }
+
+        long elapsedMs = GeometryDashPlaybackClock.elapsedMs(nowMs, runStartAtMs);
+        if (Float.isFinite(progressPercent) && progressPercent >= 0f
+                && progressAtMs >= runStartAtMs && progressAtMs <= nowMs) {
+            long progressElapsedMs = elapsedAtProgressPercent(
+                    durationMs, progressPercent);
+            if (progressElapsedMs >= 0L) {
+                elapsedMs = Math.max(elapsedMs, progressElapsedMs);
+            }
+        }
+        return Math.min(durationMs, Math.max(0L, elapsedMs));
+    }
+
     private static float mapTick(long tick, long lastTick,
                                  float minimumX, float maximumX) {
         float progress = Math.max(0f, Math.min(1f, tick / (float) lastTick));

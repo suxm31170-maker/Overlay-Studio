@@ -939,24 +939,23 @@ public class OverlayService extends Service {
         }
 
         if (rhythmUsesInputPlan && rhythmInputPlanDurationMs > 0L) {
-            float playPercent = preferences.getFloat(
-                    "geometry_dash_play_progress_percent", -1f);
-            long playPercentAt = preferences.getLong(
-                    "geometry_dash_play_progress_at", 0L);
-            boolean hasFreshRunProgress = runStartAt > 0L
-                    && Float.isFinite(playPercent) && playPercent >= 0f
-                    && playPercentAt > 0L && now >= playPercentAt
-                    && now - playPercentAt <= 3000L;
-            if (!hasFreshRunProgress) {
+            if (runStartAt <= 0L || now < runStartAt) {
                 geometryDashRhythmBarView.setWaitingForRun(true);
                 geometryDashRhythmBarView.setTimelineElapsedMs(0L);
                 return;
             }
 
+            float playPercent = preferences.getFloat(
+                    "geometry_dash_play_progress_percent", -1f);
+            long playPercentAt = preferences.getLong(
+                    "geometry_dash_play_progress_at", 0L);
+            long elapsedMs = GeometryDashInputPlan.elapsedAtRunTime(
+                    rhythmInputPlanDurationMs, runStartAt, now,
+                    playPercent, playPercentAt);
+            if (elapsedMs < 0L) return;
+
             geometryDashRhythmBarView.setWaitingForRun(false);
-            long elapsedMs = GeometryDashInputPlan.elapsedAtProgressPercent(
-                    rhythmInputPlanDurationMs, playPercent);
-            if (elapsedMs >= 0L) geometryDashRhythmBarView.setTimelineElapsedMs(elapsedMs);
+            geometryDashRhythmBarView.setTimelineElapsedMs(elapsedMs);
             return;
         }
 
