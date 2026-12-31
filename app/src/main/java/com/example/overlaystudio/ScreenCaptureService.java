@@ -103,6 +103,7 @@ public class ScreenCaptureService extends Service {
     private long latestHudBarAtMs;
     private final GeometryDashProgressStabilizer progressStabilizer =
             new GeometryDashProgressStabilizer();
+    private GeometryDashProgressTimeline planProgressTimeline;
     private long pendingTimelineRestartAt;
     private int pendingTimelineRestartPercent = -1;
     private int cachedPositionLevelId = -1;
@@ -363,13 +364,23 @@ public class ScreenCaptureService extends Service {
                 if (progressBar.found && progressBar.confidence >= 0.35f) {
                     latestHudBarProgressPercent = progressBar.progressPercent;
                     latestHudBarAtMs = now;
-                    if (runStartDetector.hasStarted()
-                            && updateRhythmPositionFromVisual(now, progressBar.progressPercent)) {
-                        // Use the visual bar only after its in-level HUD signature
-                        // has been confirmed by matching percentage OCR.
-                        latestVisualProgressPercent = progressBar.progressPercent;
-                        latestVisualProgressAt = now;
-                        publishSceneMotionAt(now, now);
+                    if (runStartDetector.hasStarted()) {
+                        // The colour-fill estimate is an optional sub-percent
+                        // refinement. Trust it only while it agrees with a fresh
+                        // high-resolution OCR percentage reading; OCR remains the
+                        // fallback when this detector cannot see the thin bar.
+                        if (latestNumericProgressAt > 0L
+                                && now >= latestNumericProgressAt
+                                && now - latestNumericProgressAt <= PERCENTAGE_OCR_STALE_MS
+                                && Math.abs(progressBar.progressPercent
+                                        - latestNumericProgressPercent) <= 2.0f) {
+                            updatePlanProgressTimeline(progressBar.progressPercent, now);
+                        }
+                        if (updateRhythmPositionFromVisual(now, progressBar.progressPercent)) {
+                            latestVisualProgressPercent = progressBar.progressPercent;
+                            latestVisualProgressAt = now;
+                            publishSceneMotionAt(now, now);
+                        }
                     }
                 } else if (latestHudBarAtMs <= 0L || now - latestHudBarAtMs > 650L) {
                     latestHudBarProgressPercent = -1f;
@@ -510,9 +521,8 @@ public class ScreenCaptureService extends Service {
 
             long now = SystemClock.elapsedRealtime();
             // This OCR pass reads a dedicated crop of Geometry Dash's top-centre
-            // progress HUD at near-native resolution. Requiring a second, colour-
-            // based progress-bar detector as well made valid HUD readings useless
-            // on devices where the thin bar could not be detected.
+            // progress HUD at near-native resolution. Its percentage is the primary
+            // synchronization signal; the lower-resolution colour detector is optional.
             boolean gameplayHudConfirmed = percent >= 0 && percent <= 100;
 
             if (percent >= 0 && percent <= 100) {
@@ -539,9 +549,9 @@ public class ScreenCaptureService extends Service {
                     boolean possibleRestart = previousStablePercent >= 1
                             && percent <= 2 && percent < previousStablePercent;
 
-                    // Forward movement needs a matching HUD sample. A retry can
-                    // be confirmed by the near-zero percentage even though the
-                    // progress fill itself is temporarily empty.
+                    // The percentage is read from a dedicated top-centre HUD crop.
+                    // A retry can be confirmed by near-zero readings even if the
+                    // optional fractional progress-fill detector temporarily misses.
                     if (gameplayHudConfirmed || possibleRestart) {
                         int stablePercent = progressStabilizer.observe(
                                 percent, frameCapturedAt, PERCENTAGE_OCR_STALE_MS);
@@ -583,6 +593,7 @@ public class ScreenCaptureService extends Service {
                                      float progressPercent) {
         startRhythmTimeline(runStartAtMs, false);
         publishRunProgress(progressPercent, positionAtMs);
+        startPlanProgressTimeline(progressPercent, positionAtMs);
         int levelId = getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE)
                 .getInt("geometry_dash_selected_level_id", 1);
         cachedPositionLevelId = levelId;
@@ -668,6 +679,13 @@ public class ScreenCaptureService extends Service {
 
     private void updateRhythmPosition(long frameTimeMs, int progressPercent) {
         publishRunProgress(progressPercent, frameTimeMs);
+        updatePlanProgressTimeline(progressPercent, frameTimeMs);
+
+        // Stereo Madness's bundled cue plan is already timestamped against the
+        // full run. It must not fall through to map-coordinate setup, which is
+        // optional for this plan and can otherwise re-anchor it on every OCR tick.
+        if (planProgressTimeline != null && planProgressTimeline.isStarted()) return;
+
         int levelId = getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE)
                 .getInt("geometry_dash_selected_level_id", 1);
         if (levelId != cachedPositionLevelId || !validPositionBounds(cachedPositionBounds)) {
@@ -750,6 +768,49 @@ public class ScreenCaptureService extends Service {
                 .apply();
     }
 
+    /**
+     * Stereo Madness uses a timestamped reference schedule. Anchor that schedule
+     * to observed HUD progress rather than letting a free-running wall clock
+     * outrun the game. The optional fractional bar detector refines OCR only
+     * while its estimate agrees with a fresh OCR sample.
+     */
+    private void startPlanProgressTimeline(float progressPercent, long sampleAtMs) {
+        int levelId = getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE)
+                .getInt("geometry_dash_selected_level_id", 1);
+        if (levelId != 1 || sampleAtMs <= 0L) return;
+
+        long durationMs = GeometryDashInputPlan.getPlanDurationMs(this, levelId);
+        if (durationMs <= 0L) return;
+        if (planProgressTimeline == null
+                || planProgressTimeline.getDurationMs() != durationMs) {
+            planProgressTimeline = new GeometryDashProgressTimeline(durationMs);
+        }
+        if (planProgressTimeline.start(progressPercent, sampleAtMs)) {
+            publishPlanProgressTimeline();
+        }
+    }
+
+    private void updatePlanProgressTimeline(float progressPercent, long sampleAtMs) {
+        if (planProgressTimeline == null || sampleAtMs <= 0L) return;
+        if (planProgressTimeline.observe(progressPercent, sampleAtMs)) {
+            publishPlanProgressTimeline();
+        }
+    }
+
+    private void publishPlanProgressTimeline() {
+        if (planProgressTimeline == null || !planProgressTimeline.isStarted()) return;
+        getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE).edit()
+                .putLong("geometry_dash_plan_timeline_elapsed_ms",
+                        planProgressTimeline.getAnchorElapsedMs())
+                .putLong("geometry_dash_plan_timeline_anchor_at_ms",
+                        planProgressTimeline.getAnchorAtMs())
+                .putFloat("geometry_dash_plan_timeline_rate",
+                        planProgressTimeline.getPlaybackRate())
+                .putFloat("geometry_dash_plan_timeline_progress_percent",
+                        planProgressTimeline.getLastProgressPercent())
+                .apply();
+    }
+
     private void publishRhythmPosition() {
         if (!Float.isFinite(positionAnchorX) || positionAnchorAt <= 0L) return;
         getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE).edit()
@@ -779,6 +840,7 @@ public class ScreenCaptureService extends Service {
         positionAnchorX = Float.NaN;
         positionAnchorAt = 0L;
         estimatedLevelSpeed = GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND;
+        planProgressTimeline = null;
         getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE).edit()
                 .putFloat("geometry_dash_progress_anchor_x", -1f)
                 .putLong("geometry_dash_progress_anchor_at", 0L)
@@ -787,6 +849,10 @@ public class ScreenCaptureService extends Service {
                 .putLong("geometry_dash_timeline_start_at", 0L)
                 .putFloat("geometry_dash_play_progress_percent", -1f)
                 .putLong("geometry_dash_play_progress_at", 0L)
+                .putLong("geometry_dash_plan_timeline_elapsed_ms", 0L)
+                .putLong("geometry_dash_plan_timeline_anchor_at_ms", 0L)
+                .putFloat("geometry_dash_plan_timeline_rate", 1f)
+                .putFloat("geometry_dash_plan_timeline_progress_percent", -1f)
                 .putLong("geometry_dash_last_scene_motion_at", 0L)
                 .apply();
         lastSceneMotionPersistedAt = 0L;
@@ -865,9 +931,12 @@ public class ScreenCaptureService extends Service {
                 latestMetrics.averageLuminance,
                 latestMetrics.contrast);
         if (PROFILE_GEOMETRY_DASH.equals(profile)) {
-            String runStatus = runStartDetector.hasStarted()
-                    ? "run: scrolling"
-                    : "run: waiting for HUD progress";
+            String runStatus = "run: waiting for HUD progress";
+            if (runStartDetector.hasStarted()) {
+                runStatus = planProgressTimeline != null
+                        && planProgressTimeline.isPausedAt(SystemClock.elapsedRealtime())
+                        ? "run: paused" : "run: scrolling";
+            }
             status = status + " • " + latestScrollSummary
                     + " • " + latestProgressSummary
                     + " • " + runStatus;

@@ -109,6 +109,7 @@ public final class GeometryDashRhythmBarView extends View {
     private float worldUnitsPerWidth =
             GeometryDashTiming.DEFAULT_NORMAL_SPEED_UNITS_PER_SECOND * LOOKAHEAD_SECONDS;
     private boolean patternLoaded;
+    private boolean timelinePaused;
 
     public GeometryDashRhythmBarView(Context context) {
         super(context);
@@ -375,6 +376,7 @@ public final class GeometryDashRhythmBarView extends View {
         timelineMode = true;
         timelineUsesInputPlan = true;
         waitingForRun = true;
+        timelinePaused = false;
         timelineElapsedMs = 0L;
         timelineDurationMs = Math.max(0L, durationMs);
 
@@ -410,6 +412,13 @@ public final class GeometryDashRhythmBarView extends View {
     public void setWaitingForRun(boolean waiting) {
         if (waitingForRun == waiting) return;
         waitingForRun = waiting;
+        invalidate();
+    }
+
+    /** Marks the lane paused after the HUD percentage stops advancing. */
+    public void setTimelinePaused(boolean paused) {
+        if (timelinePaused == paused) return;
+        timelinePaused = paused;
         invalidate();
     }
 
@@ -526,8 +535,9 @@ public final class GeometryDashRhythmBarView extends View {
             drawLegendText(canvas, "HOLD", actionLabelX + dp(14), dp(14), HOLD_CUE);
             actionLabelX += dp(55);
         }
-        drawLegendText(canvas, waitingForRun ? "WAITING FOR LEVEL" : "YELLOW = ACT",
-                actionLabelX, dp(14), Color.WHITE);
+        String timelineState = waitingForRun ? "WAITING FOR LEVEL"
+                : timelinePaused ? "PAUSED" : "YELLOW = ACT";
+        drawLegendText(canvas, timelineState, actionLabelX, dp(14), Color.WHITE);
 
         paint.setColor(TRACK);
         paint.setStrokeWidth(dp(2));

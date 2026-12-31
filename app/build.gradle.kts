@@ -10,8 +10,8 @@ android {
         applicationId = "com.example.overlaystudio.preview2"
         minSdk = 26
         targetSdk = 35
-        versionCode = 50
-        versionName = "1.20.7-hud-driven-rhythm-scroll"
+        versionCode = 51
+        versionName = "1.20.8-live-progress-sync"
     }
 
     compileOptions {

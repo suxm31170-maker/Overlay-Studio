@@ -818,6 +818,10 @@ public class OverlayService extends Service {
                 .putLong("geometry_dash_progress_anchor_at", 0L)
                 .putFloat("geometry_dash_play_progress_percent", -1f)
                 .putLong("geometry_dash_play_progress_at", 0L)
+                .putLong("geometry_dash_plan_timeline_elapsed_ms", 0L)
+                .putLong("geometry_dash_plan_timeline_anchor_at_ms", 0L)
+                .putFloat("geometry_dash_plan_timeline_rate", 1f)
+                .putFloat("geometry_dash_plan_timeline_progress_percent", -1f)
                 .apply();
     }
 
@@ -939,22 +943,28 @@ public class OverlayService extends Service {
         }
 
         if (rhythmUsesInputPlan && rhythmInputPlanDurationMs > 0L) {
-            if (runStartAt <= 0L || now < runStartAt) {
+            long planElapsed = preferences.getLong(
+                    "geometry_dash_plan_timeline_elapsed_ms", 0L);
+            long planAnchorAt = preferences.getLong(
+                    "geometry_dash_plan_timeline_anchor_at_ms", 0L);
+            float planRate = preferences.getFloat(
+                    "geometry_dash_plan_timeline_rate", 1f);
+            float planPercent = preferences.getFloat(
+                    "geometry_dash_plan_timeline_progress_percent", -1f);
+
+            long elapsedMs = GeometryDashProgressTimeline.estimateElapsedAt(
+                    rhythmInputPlanDurationMs, planElapsed, planAnchorAt,
+                    planRate, now);
+            if (elapsedMs < 0L || planPercent < 0f) {
                 geometryDashRhythmBarView.setWaitingForRun(true);
+                geometryDashRhythmBarView.setTimelinePaused(false);
                 geometryDashRhythmBarView.setTimelineElapsedMs(0L);
                 return;
             }
 
-            float playPercent = preferences.getFloat(
-                    "geometry_dash_play_progress_percent", -1f);
-            long playPercentAt = preferences.getLong(
-                    "geometry_dash_play_progress_at", 0L);
-            long elapsedMs = GeometryDashInputPlan.elapsedAtRunTime(
-                    rhythmInputPlanDurationMs, runStartAt, now,
-                    playPercent, playPercentAt);
-            if (elapsedMs < 0L) return;
-
             geometryDashRhythmBarView.setWaitingForRun(false);
+            geometryDashRhythmBarView.setTimelinePaused(
+                    GeometryDashProgressTimeline.isPausedAt(planAnchorAt, planPercent, now));
             geometryDashRhythmBarView.setTimelineElapsedMs(elapsedMs);
             return;
         }
