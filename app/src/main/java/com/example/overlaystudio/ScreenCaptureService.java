@@ -344,13 +344,18 @@ public class ScreenCaptureService extends Service {
                                 scrollTracker.getAccumulatedShiftPixels())
                         : "screen scroll: calibrating";
 
-                // Camera scrolling backs up OCR when the progress-fill detector
-                // misses, but a moving menu alone is never allowed to start the lane.
-                if (scroll.reliable && Math.abs(scroll.shiftPixels) >= 1) {
-                    publishSceneMotionAt(now, now);
-                    runStartDetector.observeSceneMotion(scroll.shiftPixels, now);
-                } else {
-                    runStartDetector.observeSceneMotion(0, now);
+                // Scene movement corroborates fast OCR-based starts. If OCR cannot
+                // read the HUD at all, a much longer same-direction camera scroll can
+                // independently confirm gameplay without reacting to a short menu shift.
+                int sceneShift = scroll.reliable ? scroll.shiftPixels : 0;
+                if (sceneShift != 0) publishSceneMotionAt(now, now);
+                long sceneStartAt = runStartDetector.observeSceneMotion(sceneShift, now);
+                if (sceneStartAt > 0L) {
+                    progressStabilizer.reset();
+                    startRhythmPosition(sceneStartAt, sceneStartAt, 0f);
+                    latestNumericProgressPercent = 0f;
+                    latestNumericProgressAt = Math.max(1L, sceneStartAt);
+                    publishSceneMotionAt(sceneStartAt, now);
                 }
 
                 GeometryDashProgressBarDetector.Result progressBar =

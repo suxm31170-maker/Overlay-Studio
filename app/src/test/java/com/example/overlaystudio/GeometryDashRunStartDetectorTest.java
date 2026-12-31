@@ -108,6 +108,32 @@ public class GeometryDashRunStartDetectorTest {
     }
 
     @Test
+    public void briefMenuScrollCannotStartTheTimeline() {
+        GeometryDashRunStartDetector detector = new GeometryDashRunStartDetector();
+
+        for (int i = 0; i < 4; i++) {
+            assertEquals(0L, detector.observeSceneMotion(-2, 1000L + i * 100L));
+        }
+
+        assertFalse(detector.hasStarted());
+    }
+
+    @Test
+    public void sustainedCameraScrollingStartsWithoutHudOcr() {
+        GeometryDashRunStartDetector detector = new GeometryDashRunStartDetector();
+
+        long detectedAt = 0L;
+        for (int i = 0; i < 9; i++) {
+            long result = detector.observeSceneMotion(-2, 1000L + i * 100L);
+            if (result > 0L) detectedAt = result;
+        }
+
+        assertEquals(1000L, detectedAt);
+        assertTrue(detector.hasStarted());
+        assertEquals(0, detector.getStartPercent());
+    }
+
+    @Test
     public void sceneMotionDirectionChangeStartsANewCandidate() {
         GeometryDashRunStartDetector detector = new GeometryDashRunStartDetector();
 
