@@ -821,6 +821,8 @@ public class OverlayService extends Service {
                 .putLong("geometry_dash_plan_timeline_elapsed_ms", 0L)
                 .putLong("geometry_dash_plan_timeline_anchor_at_ms", 0L)
                 .putFloat("geometry_dash_plan_timeline_rate", 1f)
+                .putFloat("geometry_dash_plan_timeline_correction_rate", 0f)
+                .putLong("geometry_dash_plan_timeline_correction_duration_ms", 0L)
                 .putFloat("geometry_dash_plan_timeline_progress_percent", -1f)
                 .apply();
     }
@@ -949,12 +951,16 @@ public class OverlayService extends Service {
                     "geometry_dash_plan_timeline_anchor_at_ms", 0L);
             float planRate = preferences.getFloat(
                     "geometry_dash_plan_timeline_rate", 1f);
+            float planCorrectionRate = preferences.getFloat(
+                    "geometry_dash_plan_timeline_correction_rate", 0f);
+            long planCorrectionDurationMs = preferences.getLong(
+                    "geometry_dash_plan_timeline_correction_duration_ms", 0L);
             float planPercent = preferences.getFloat(
                     "geometry_dash_plan_timeline_progress_percent", -1f);
 
             long elapsedMs = GeometryDashProgressTimeline.estimateElapsedAt(
                     rhythmInputPlanDurationMs, planElapsed, planAnchorAt,
-                    planRate, now);
+                    planRate, planCorrectionRate, planCorrectionDurationMs, now);
             if (elapsedMs < 0L || planPercent < 0f) {
                 geometryDashRhythmBarView.setWaitingForRun(true);
                 geometryDashRhythmBarView.setTimelinePaused(false);

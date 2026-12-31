@@ -16,22 +16,52 @@ public class GeometryDashProgressTimelineTest {
     }
 
     @Test
-    public void interpolatesBetweenLiveProgressAnchors() {
+    public void interpolatesSmoothlyBetweenHudReadings() {
         GeometryDashProgressTimeline timeline = new GeometryDashProgressTimeline(80_000L);
         assertTrue(timeline.start(0f, 1_000L));
         assertTrue(timeline.observe(1f, 2_000L));
 
-        assertEquals(1_200L, timeline.getElapsedAt(2_500L));
+        assertEquals(1_380L, timeline.getElapsedAt(2_500L));
+        assertEquals(1_760L, timeline.getElapsedAt(3_200L));
     }
 
     @Test
-    public void newHudProgressCorrectsTheAbsoluteCuePosition() {
+    public void aNewProgressAnchorDoesNotTeleportTheDisplayedPosition() {
+        GeometryDashProgressTimeline timeline = new GeometryDashProgressTimeline(80_000L);
+        assertTrue(timeline.start(0f, 1_000L));
+
+        long positionBeforeObservation = timeline.getElapsedAt(2_000L);
+        assertTrue(timeline.observe(1f, 2_000L));
+        long positionAfterObservation = timeline.getElapsedAt(2_000L);
+
+        assertEquals(positionBeforeObservation, positionAfterObservation);
+        assertEquals(1_000L, positionAfterObservation);
+    }
+
+    @Test
+    public void newHudProgressCorrectsPhaseWithoutSnapping() {
         GeometryDashProgressTimeline timeline = new GeometryDashProgressTimeline(80_000L);
         assertTrue(timeline.start(0f, 1_000L));
         assertTrue(timeline.observe(1f, 2_000L));
-        assertTrue(timeline.observe(2f, 2_900L));
 
-        assertEquals(1_600L, timeline.getElapsedAt(2_900L));
+        long beforeSecondObservation = timeline.getElapsedAt(2_900L);
+        assertTrue(timeline.observe(2f, 2_900L));
+        assertEquals(beforeSecondObservation, timeline.getElapsedAt(2_900L));
+        assertEquals(2_597L, timeline.getElapsedAt(4_100L));
+    }
+
+    @Test
+    public void correctionsNeverReverseTheTimeline() {
+        GeometryDashProgressTimeline timeline = new GeometryDashProgressTimeline(80_000L);
+        assertTrue(timeline.start(0f, 1_000L));
+        assertTrue(timeline.observe(1f, 2_000L));
+
+        long previous = timeline.getElapsedAt(2_500L);
+        for (long time = 2_516L; time <= 3_200L; time += 16L) {
+            long current = timeline.getElapsedAt(time);
+            assertTrue("timeline reversed at " + time, current >= previous);
+            previous = current;
+        }
     }
 
     @Test
@@ -49,10 +79,10 @@ public class GeometryDashProgressTimelineTest {
         GeometryDashProgressTimeline timeline = new GeometryDashProgressTimeline(80_000L);
         assertTrue(timeline.start(0f, 1_000L));
         assertTrue(timeline.observe(1f, 2_000L));
-        assertTrue(timeline.observe(3f, 12_000L));
 
-        assertEquals(2_400L, timeline.getElapsedAt(12_000L));
-        assertEquals(3_200L, timeline.getElapsedAt(13_000L));
+        assertTrue(timeline.observe(3f, 12_000L));
+        assertEquals(1_760L, timeline.getElapsedAt(12_000L));
+        assertEquals(3_093L, timeline.getElapsedAt(13_000L));
     }
 
     @Test

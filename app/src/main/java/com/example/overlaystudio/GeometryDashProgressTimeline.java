@@ -3,16 +3,18 @@ package com.example.overlaystudio;
 /**
  * Progress-anchored clock for a Geometry Dash reference cue schedule.
  *
- * Observed HUD percentages are absolute timeline anchors. Between readings,
- * the cue clock interpolates using a bounded rate estimated from recent
- * progress changes. It stops extrapolating after a short no-progress window,
- * so pausing the game does not leave the rhythm lane running away.
+ * HUD percentages are coarse absolute measurements. They update the clock's
+ * estimated speed and phase, but never snap the displayed position to a new
+ * percentage. A bounded correction gradually removes phase error while the
+ * cue lane keeps moving continuously.
  */
 public final class GeometryDashProgressTimeline {
     public static final long PAUSE_AFTER_PROGRESS_MS = 1200L;
+
     private static final float MIN_PLAYBACK_RATE = 0.45f;
     private static final float MAX_PLAYBACK_RATE = 1.8f;
     private static final float RATE_SMOOTHING = 0.35f;
+    private static final long PHASE_CORRECTION_WINDOW_MS = 1200L;
     private static final float MIN_PERCENT_ADVANCE = 0.05f;
 
     private final long durationMs;
@@ -20,6 +22,8 @@ public final class GeometryDashProgressTimeline {
     private long anchorElapsedMs;
     private long anchorAtMs;
     private float playbackRate = 1f;
+    private float correctionRate;
+    private long correctionDurationMs;
     private boolean hasRateSample;
     private boolean started;
 
@@ -37,14 +41,17 @@ public final class GeometryDashProgressTimeline {
         anchorElapsedMs = elapsedForPercent(lastProgressPercent);
         anchorAtMs = sampleAtMs;
         playbackRate = 1f;
+        correctionRate = 0f;
+        correctionDurationMs = 0L;
         hasRateSample = false;
         started = true;
         return true;
     }
 
     /**
-     * Applies a newer forward progress observation. Backward movement must be
-     * confirmed as a retry by the caller and applied through start().
+     * Applies a newer forward progress observation without moving the displayed
+     * cursor discontinuously. The position at sampleAtMs is preserved exactly;
+     * only its future velocity is adjusted to converge on the new measurement.
      */
     public synchronized boolean observe(float progressPercent, long sampleAtMs) {
         if (!started || !isValidProgress(progressPercent)
@@ -57,6 +64,9 @@ public final class GeometryDashProgressTimeline {
         if (deltaPercent <= MIN_PERCENT_ADVANCE) return false;
 
         long elapsedSinceLastProgress = sampleAtMs - anchorAtMs;
+        long displayedAtSample = getElapsedAt(sampleAtMs);
+        if (displayedAtSample < 0L) return false;
+
         if (elapsedSinceLastProgress <= PAUSE_AFTER_PROGRESS_MS) {
             float expectedTimelineDelta = durationMs * deltaPercent / 100f;
             float measuredRate = expectedTimelineDelta / elapsedSinceLastProgress;
@@ -71,19 +81,41 @@ public final class GeometryDashProgressTimeline {
                         MIN_PLAYBACK_RATE, MAX_PLAYBACK_RATE);
             }
         }
-        // A long interval means the game was likely paused or OCR was absent.
-        // Keep the previous rate rather than interpreting pause time as speed.
+        // A long gap is likely a pause or missing OCR. Do not interpret the
+        // missing time as game speed; the absolute phase is caught up gradually.
 
-        lastProgressPercent = nextPercent;
-        anchorElapsedMs = elapsedForPercent(nextPercent);
+        long targetElapsedMs = elapsedForPercent(nextPercent);
+        long phaseErrorMs = targetElapsedMs - displayedAtSample;
+
+        anchorElapsedMs = displayedAtSample;
         anchorAtMs = sampleAtMs;
+        lastProgressPercent = nextPercent;
+
+        if (phaseErrorMs == 0L) {
+            correctionRate = 0f;
+            correctionDurationMs = 0L;
+        } else {
+            float requestedCorrection = phaseErrorMs
+                    / (float) PHASE_CORRECTION_WINDOW_MS;
+            correctionRate = clamp(
+                    requestedCorrection,
+                    MIN_PLAYBACK_RATE - playbackRate,
+                    MAX_PLAYBACK_RATE - playbackRate);
+            if (Math.abs(correctionRate) < 0.0001f) {
+                correctionRate = 0f;
+                correctionDurationMs = 0L;
+            } else {
+                correctionDurationMs = Math.max(1L,
+                        (long) Math.ceil(Math.abs(phaseErrorMs / correctionRate)));
+            }
+        }
         return true;
     }
 
     public synchronized long getElapsedAt(long nowMs) {
         if (!started) return -1L;
-        return estimateElapsedAt(
-                durationMs, anchorElapsedMs, anchorAtMs, playbackRate, nowMs);
+        return estimateElapsedAt(durationMs, anchorElapsedMs, anchorAtMs,
+                playbackRate, correctionRate, correctionDurationMs, nowMs);
     }
 
     public synchronized boolean isPausedAt(long nowMs) {
@@ -102,6 +134,7 @@ public final class GeometryDashProgressTimeline {
         return lastProgressPercent;
     }
 
+    /** Displayed cursor position at the most recent accepted progress sample. */
     public synchronized long getAnchorElapsedMs() {
         return anchorElapsedMs;
     }
@@ -110,8 +143,18 @@ public final class GeometryDashProgressTimeline {
         return anchorAtMs;
     }
 
+    /** Smoothed base rate estimated from recent progress changes. */
     public synchronized float getPlaybackRate() {
         return playbackRate;
+    }
+
+    /** Small bounded velocity adjustment used to remove phase error smoothly. */
+    public synchronized float getCorrectionRate() {
+        return correctionRate;
+    }
+
+    public synchronized long getCorrectionDurationMs() {
+        return correctionDurationMs;
     }
 
     public synchronized void reset() {
@@ -119,25 +162,41 @@ public final class GeometryDashProgressTimeline {
         anchorElapsedMs = 0L;
         anchorAtMs = 0L;
         playbackRate = 1f;
+        correctionRate = 0f;
+        correctionDurationMs = 0L;
         hasRateSample = false;
         started = false;
     }
 
     /**
-     * Estimates display time using only the latest accepted progress anchor.
-     * Extrapolation is capped; stale progress cannot advance cues indefinitely.
+     * Predicts between progress samples. The same linear correction is used by
+     * the overlay process so cross-process preference reads remain continuous.
      */
     public static long estimateElapsedAt(long durationMs, long anchorElapsedMs,
                                          long anchorAtMs, float playbackRate,
                                          long nowMs) {
+        return estimateElapsedAt(durationMs, anchorElapsedMs, anchorAtMs,
+                playbackRate, 0f, 0L, nowMs);
+    }
+
+    public static long estimateElapsedAt(long durationMs, long anchorElapsedMs,
+                                         long anchorAtMs, float playbackRate,
+                                         float correctionRate, long correctionDurationMs,
+                                         long nowMs) {
         if (durationMs <= 0L || anchorElapsedMs < 0L || anchorAtMs <= 0L
                 || nowMs < anchorAtMs || !Float.isFinite(playbackRate)
-                || playbackRate <= 0f) {
+                || playbackRate <= 0f || !Float.isFinite(correctionRate)
+                || correctionDurationMs < 0L) {
             return -1L;
         }
+
         long age = Math.min(PAUSE_AFTER_PROGRESS_MS, nowMs - anchorAtMs);
-        long extrapolated = anchorElapsedMs + Math.round(age * playbackRate);
-        return Math.min(durationMs, Math.max(0L, extrapolated));
+        long correctionAge = Math.min(age, correctionDurationMs);
+        double estimated = anchorElapsedMs
+                + age * (double) playbackRate
+                + correctionAge * (double) correctionRate;
+        long rounded = Math.round(estimated);
+        return Math.min(durationMs, Math.max(0L, rounded));
     }
 
     public static boolean isPausedAt(long anchorAtMs, float progressPercent,

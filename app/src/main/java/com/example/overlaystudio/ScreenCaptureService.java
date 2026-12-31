@@ -819,6 +819,10 @@ public class ScreenCaptureService extends Service {
                         planProgressTimeline.getAnchorAtMs())
                 .putFloat("geometry_dash_plan_timeline_rate",
                         planProgressTimeline.getPlaybackRate())
+                .putFloat("geometry_dash_plan_timeline_correction_rate",
+                        planProgressTimeline.getCorrectionRate())
+                .putLong("geometry_dash_plan_timeline_correction_duration_ms",
+                        planProgressTimeline.getCorrectionDurationMs())
                 .putFloat("geometry_dash_plan_timeline_progress_percent",
                         planProgressTimeline.getLastProgressPercent())
                 .apply();
@@ -865,6 +869,8 @@ public class ScreenCaptureService extends Service {
                 .putLong("geometry_dash_plan_timeline_elapsed_ms", 0L)
                 .putLong("geometry_dash_plan_timeline_anchor_at_ms", 0L)
                 .putFloat("geometry_dash_plan_timeline_rate", 1f)
+                .putFloat("geometry_dash_plan_timeline_correction_rate", 0f)
+                .putLong("geometry_dash_plan_timeline_correction_duration_ms", 0L)
                 .putFloat("geometry_dash_plan_timeline_progress_percent", -1f)
                 .putLong("geometry_dash_last_scene_motion_at", 0L)
                 .apply();
