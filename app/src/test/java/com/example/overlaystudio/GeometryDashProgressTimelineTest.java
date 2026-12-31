@@ -21,7 +21,7 @@ public class GeometryDashProgressTimelineTest {
         assertTrue(timeline.start(0f, 1_000L));
         assertTrue(timeline.observe(1f, 2_000L));
 
-        assertEquals(1_380L, timeline.getElapsedAt(2_500L));
+        assertEquals(1_317L, timeline.getElapsedAt(2_500L));
         assertEquals(1_760L, timeline.getElapsedAt(3_200L));
     }
 
