@@ -679,15 +679,18 @@ public class ScreenCaptureService extends Service {
 
     private void updateRhythmPosition(long frameTimeMs, int progressPercent) {
         publishRunProgress(progressPercent, frameTimeMs);
-        updatePlanProgressTimeline(progressPercent, frameTimeMs);
-
-        // Stereo Madness's bundled cue plan is already timestamped against the
-        // full run. It must not fall through to map-coordinate setup, which is
-        // optional for this plan and can otherwise re-anchor it on every OCR tick.
-        if (planProgressTimeline != null && planProgressTimeline.isStarted()) return;
-
         int levelId = getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE)
                 .getInt("geometry_dash_selected_level_id", 1);
+        if (levelId == 1) {
+            updatePlanProgressTimeline(progressPercent, frameTimeMs);
+
+            // Stereo Madness's bundled cue plan is already timestamped against
+            // the full run. It must not fall through to map-coordinate setup,
+            // which is optional for this plan and can re-anchor it on every OCR tick.
+            if (planProgressTimeline != null && planProgressTimeline.isStarted()) return;
+        } else {
+            planProgressTimeline = null;
+        }
         if (levelId != cachedPositionLevelId || !validPositionBounds(cachedPositionBounds)) {
             startRhythmPosition(frameTimeMs, progressPercent);
             return;
@@ -777,7 +780,11 @@ public class ScreenCaptureService extends Service {
     private void startPlanProgressTimeline(float progressPercent, long sampleAtMs) {
         int levelId = getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE)
                 .getInt("geometry_dash_selected_level_id", 1);
-        if (levelId != 1 || sampleAtMs <= 0L) return;
+        if (levelId != 1) {
+            planProgressTimeline = null;
+            return;
+        }
+        if (sampleAtMs <= 0L) return;
 
         long durationMs = GeometryDashInputPlan.getPlanDurationMs(this, levelId);
         if (durationMs <= 0L) return;
@@ -791,6 +798,12 @@ public class ScreenCaptureService extends Service {
     }
 
     private void updatePlanProgressTimeline(float progressPercent, long sampleAtMs) {
+        int levelId = getSharedPreferences("overlay_studio_screen_capture", MODE_PRIVATE)
+                .getInt("geometry_dash_selected_level_id", 1);
+        if (levelId != 1) {
+            planProgressTimeline = null;
+            return;
+        }
         if (planProgressTimeline == null || sampleAtMs <= 0L) return;
         if (planProgressTimeline.observe(progressPercent, sampleAtMs)) {
             publishPlanProgressTimeline();
@@ -931,9 +944,12 @@ public class ScreenCaptureService extends Service {
                 latestMetrics.averageLuminance,
                 latestMetrics.contrast);
         if (PROFILE_GEOMETRY_DASH.equals(profile)) {
+            int selectedLevelId = getSharedPreferences(
+                    "overlay_studio_screen_capture", MODE_PRIVATE)
+                    .getInt("geometry_dash_selected_level_id", 1);
             String runStatus = "run: waiting for HUD progress";
             if (runStartDetector.hasStarted()) {
-                runStatus = planProgressTimeline != null
+                runStatus = selectedLevelId == 1 && planProgressTimeline != null
                         && planProgressTimeline.isPausedAt(SystemClock.elapsedRealtime())
                         ? "run: paused" : "run: scrolling";
             }
